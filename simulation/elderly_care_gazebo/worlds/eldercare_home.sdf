@@ -1,0 +1,559 @@
+<?xml version="1.0"?>
+<!--
+  ============================================================================
+  ElderCare Home Simulation World - 老年人居家环境仿真世界
+  基于 Gazebo Fortress (Ignition) 的完整居家仿真场景
+
+  户型: 标准两室一厅 (12m × 10m)
+  包含: 客厅、餐厅、厨房、卫生间、主卧、次卧、阳台
+  家具: 沙发、电视柜、餐桌、椅子、床、衣柜、炉灶、冰箱、洗衣机
+  风险要素: 门槛、湿滑区标记、狭窄通道
+
+  使用到的 GitHub 开源插件:
+  1. ros-simulation/gazebo_ros_pkgs - Gazebo-ROS2 桥接官方插件
+  2. ros-planning/navigation2 - Nav2 导航框架 (BT + 规划器 + 控制器)
+  3. SteveMacenski/slam_toolbox - 2D SLAM (优于默认)
+  4. ros-perception/perception_pcl - 点云处理
+  ============================================================================
+-->
+<sdf version="1.8">
+  <world name="eldercare_home">
+
+    <!-- ==================== 物理引擎 ==================== -->
+    <physics name="default_physics" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+    </physics>
+
+    <!-- ==================== 光照 ==================== -->
+    <scene>
+      <ambient>0.4 0.4 0.4 1.0</ambient>
+      <background>0.7 0.7 0.7 1.0</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>5 5 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1.0</diffuse>
+      <specular>0.1 0.1 0.1 1.0</specular>
+      <direction>-0.5 -0.5 -1.0</direction>
+    </light>
+
+    <!-- ==================== 地面 (12m × 10m) ==================== -->
+    <model name="floor">
+      <static>true</static>
+      <link name="floor_link">
+        <collision name="floor_collision">
+          <geometry>
+            <box>
+              <size>12 10 0.02</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="floor_visual">
+          <geometry>
+            <box>
+              <size>12 10 0.02</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.8 0.75 0.65 1.0</ambient>
+            <diffuse>0.8 0.75 0.65 1.0</diffuse>
+            <specular>0.1 0.1 0.1 1.0</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ==================== 墙体系统 ==================== -->
+    <!-- 外墙: 四面 12m×2.8m -->
+    <model name="wall_north">
+      <static>true</static>
+      <link name="wall_north_link">
+        <collision name="wall_north_collision">
+          <geometry><box><size>12.0 0.15 2.8</size></box></geometry>
+          <pose>6 -5.0 1.4 0 0 0</pose>
+        </collision>
+        <visual name="wall_north_visual">
+          <geometry><box><size>12.0 0.15 2.8</size></box></geometry>
+          <pose>6 -5.0 1.4 0 0 0</pose>
+          <material>
+            <ambient>0.95 0.93 0.88 1.0</ambient>
+            <diffuse>0.95 0.93 0.88 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="wall_south">
+      <static>true</static>
+      <link name="wall_south_link">
+        <collision name="wall_south_collision">
+          <geometry><box><size>12.0 0.15 2.8</size></box></geometry>
+          <pose>6 5.0 1.4 0 0 0</pose>
+        </collision>
+        <visual name="wall_south_visual">
+          <geometry><box><size>12.0 0.15 2.8</size></box></geometry>
+          <pose>6 5.0 1.4 0 0 0</pose>
+          <material>
+            <ambient>0.95 0.93 0.88 1.0</ambient>
+            <diffuse>0.95 0.93 0.88 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="wall_west">
+      <static>true</static>
+      <link name="wall_west_link">
+        <collision name="wall_west_collision">
+          <geometry><box><size>0.15 10.0 2.8</size></box></geometry>
+          <pose>-6.0 0 1.4 0 0 0</pose>
+        </collision>
+        <visual name="wall_west_visual">
+          <geometry><box><size>0.15 10.0 2.8</size></box></geometry>
+          <pose>-6.0 0 1.4 0 0 0</pose>
+          <material>
+            <ambient>0.95 0.93 0.88 1.0</ambient>
+            <diffuse>0.95 0.93 0.88 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="wall_east">
+      <static>true</static>
+      <link name="wall_east_link">
+        <collision name="wall_east_collision">
+          <geometry><box><size>0.15 10.0 2.8</size></box></geometry>
+          <pose>6.0 0 1.4 0 0 0</pose>
+        </collision>
+        <visual name="wall_east_visual">
+          <geometry><box><size>0.15 10.0 2.8</size></box></geometry>
+          <pose>6.0 0 1.4 0 0 0</pose>
+          <material>
+            <ambient>0.95 0.93 0.88 1.0</ambient>
+            <diffuse>0.95 0.93 0.88 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 内墙1: 分隔客厅和主卧 (从北墙到中间) -->
+    <model name="wall_interior_west">
+      <static>true</static>
+      <link name="wall_interior_west_link">
+        <collision name="wall_interior_west_collision">
+          <geometry><box><size>0.12 5.5 2.8</size></box></geometry>
+          <pose>-2.5 0.75 1.4 0 0 0</pose>
+        </collision>
+        <visual name="wall_interior_west_visual">
+          <geometry><box><size>0.12 5.5 2.8</size></box></geometry>
+          <pose>-2.5 0.75 1.4 0 0 0</pose>
+          <material>
+            <ambient>0.92 0.90 0.85 1.0</ambient>
+            <diffuse>0.92 0.90 0.85 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 内墙2: 分隔次卧和客厅 (从北墙到中间) -->
+    <model name="wall_interior_east">
+      <static>true</static>
+      <link name="wall_interior_east_link">
+        <collision name="wall_interior_east_collision">
+          <geometry><box><size>0.12 4.5 2.8</size></box></geometry>
+          <pose>2.5 1.25 1.4 0 0 0</pose>
+        </collision>
+        <visual name="wall_interior_east_visual">
+          <geometry><box><size>0.12 4.5 2.8</size></box></geometry>
+          <pose>2.5 1.25 1.4 0 0 0</pose>
+          <material>
+            <ambient>0.92 0.90 0.85 1.0</ambient>
+            <diffuse>0.92 0.90 0.85 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 内墙3: 厨房-卫生间隔墙 -->
+    <model name="wall_kitchen_bath">
+      <static>true</static>
+      <link name="wall_kitchen_bath_link">
+        <collision name="wall_kitchen_bath_collision">
+          <geometry><box><size>4.0 0.12 2.8</size></box></geometry>
+          <pose>-3.5 -3.5 1.4 0 0 0</pose>
+        </collision>
+        <visual name="wall_kitchen_bath_visual">
+          <geometry><box><size>4.0 0.12 2.8</size></box></geometry>
+          <pose>-3.5 -3.5 1.4 0 0 0</pose>
+          <material>
+            <ambient>0.92 0.90 0.85 1.0</ambient>
+            <diffuse>0.92 0.90 0.85 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ==================== 家具模型 ==================== -->
+
+    <!-- 客厅: 沙发 -->
+    <model name="sofa">
+      <static>true</static>
+      <pose>3.0 -3.0 0 0 0 0</pose>
+      <link name="sofa_link">
+        <collision name="sofa_collision">
+          <geometry><box><size>2.0 0.8 0.85</size></box></geometry>
+          <pose>0 0 0.425 0 0 0</pose>
+        </collision>
+        <visual name="sofa_visual">
+          <geometry><box><size>2.0 0.8 0.85</size></box></geometry>
+          <pose>0 0 0.425 0 0 0</pose>
+          <material>
+            <ambient>0.4 0.3 0.25 1.0</ambient>
+            <diffuse>0.5 0.35 0.3 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 客厅: 电视柜 -->
+    <model name="tv_stand">
+      <static>true</static>
+      <pose>1.0 -4.8 0 0 0 0</pose>
+      <link name="tv_stand_link">
+        <collision name="tv_stand_collision">
+          <geometry><box><size>1.5 0.4 0.5</size></box></geometry>
+          <pose>0 0 0.25 0 0 0</pose>
+        </collision>
+        <visual name="tv_stand_visual">
+          <geometry><box><size>1.5 0.4 0.5</size></box></geometry>
+          <pose>0 0 0.25 0 0 0</pose>
+          <material>
+            <ambient>0.35 0.2 0.1 1.0</ambient>
+            <diffuse>0.4 0.25 0.15 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 客厅: 茶几 -->
+    <model name="coffee_table">
+      <static>true</static>
+      <pose>3.0 -2.2 0 0 0 0</pose>
+      <link name="coffee_table_link">
+        <collision name="coffee_table_collision">
+          <geometry><box><size>0.8 0.6 0.4</size></box></geometry>
+          <pose>0 0 0.2 0 0 0</pose>
+        </collision>
+        <visual name="coffee_table_visual">
+          <geometry><box><size>0.8 0.6 0.4</size></box></geometry>
+          <pose>0 0 0.2 0 0 0</pose>
+          <material>
+            <ambient>0.6 0.55 0.45 1.0</ambient>
+            <diffuse>0.65 0.6 0.5 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 餐厅: 餐桌 -->
+    <model name="dining_table">
+      <static>true</static>
+      <pose>-2.0 -2.5 0 0 0 0</pose>
+      <link name="dining_table_link">
+        <collision name="dining_table_collision">
+          <geometry><box><size>1.2 0.8 0.75</size></box></geometry>
+          <pose>0 0 0.375 0 0 0</pose>
+        </collision>
+        <visual name="dining_table_visual">
+          <geometry><box><size>1.2 0.8 0.75</size></box></geometry>
+          <pose>0 0 0.375 0 0 0</pose>
+          <material>
+            <ambient>0.55 0.4 0.25 1.0</ambient>
+            <diffuse>0.6 0.45 0.3 1.0</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 餐厅: 餐椅 (4把) -->
+    <model name="dining_chair_1">
+      <static>true</static>
+      <pose>-2.5 -2.0 0 0 0 0</pose>
+      <link name="dining_chair_1_link">
+        <collision name="dining_chair_1_collision">
+          <geometry><box><size>0.4 0.4 0.9</size></box></geometry>
+          <pose>0 0 0.45 0 0 0</pose>
+        </collision>
+        <visual name="dining_chair_1_visual">
+          <geometry><box><size>0.4 0.4 0.9</size></box></geometry>
+          <pose>0 0 0.45 0 0 0</pose>
+          <material><ambient>0.3 0.25 0.2 1.0</ambient><diffuse>0.35 0.3 0.25 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="dining_chair_2">
+      <static>true</static>
+      <pose>-1.5 -2.0 0 0 0 0</pose>
+      <link name="dining_chair_2_link">
+        <collision name="dining_chair_2_collision">
+          <geometry><box><size>0.4 0.4 0.9</size></box></geometry>
+          <pose>0 0 0.45 0 0 0</pose>
+        </collision>
+        <visual name="dining_chair_2_visual">
+          <geometry><box><size>0.4 0.4 0.9</size></box></geometry>
+          <pose>0 0 0.45 0 0 0</pose>
+          <material><ambient>0.3 0.25 0.2 1.0</ambient><diffuse>0.35 0.3 0.25 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="dining_chair_3">
+      <static>true</static>
+      <pose>-2.5 -3.0 0 0 0 3.1416</pose>
+      <link name="dining_chair_3_link">
+        <collision name="dining_chair_3_collision">
+          <geometry><box><size>0.4 0.4 0.9</size></box></geometry>
+          <pose>0 0 0.45 0 0 0</pose>
+        </collision>
+        <visual name="dining_chair_3_visual">
+          <geometry><box><size>0.4 0.4 0.9</size></box></geometry>
+          <pose>0 0 0.45 0 0 0</pose>
+          <material><ambient>0.3 0.25 0.2 1.0</ambient><diffuse>0.35 0.3 0.25 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="dining_chair_4">
+      <static>true</static>
+      <pose>-1.5 -3.0 0 0 0 3.1416</pose>
+      <link name="dining_chair_4_link">
+        <collision name="dining_chair_4_collision">
+          <geometry><box><size>0.4 0.4 0.9</size></box></geometry>
+          <pose>0 0 0.45 0 0 0</pose>
+        </collision>
+        <visual name="dining_chair_4_visual">
+          <geometry><box><size>0.4 0.4 0.9</size></box></geometry>
+          <pose>0 0 0.45 0 0 0</pose>
+          <material><ambient>0.3 0.25 0.2 1.0</ambient><diffuse>0.35 0.3 0.25 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 主卧: 双人床 -->
+    <model name="bed_main">
+      <static>true</static>
+      <pose>-4.5 -2.0 0 0 0 1.5708</pose>
+      <link name="bed_main_link">
+        <collision name="bed_main_collision">
+          <geometry><box><size>1.5 2.0 0.5</size></box></geometry>
+          <pose>0 0 0.25 0 0 0</pose>
+        </collision>
+        <visual name="bed_main_visual">
+          <geometry><box><size>1.5 2.0 0.5</size></box></geometry>
+          <pose>0 0 0.25 0 0 0</pose>
+          <material><ambient>0.85 0.85 0.9 1.0</ambient><diffuse>0.9 0.9 0.95 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 主卧: 衣柜 -->
+    <model name="wardrobe_main">
+      <static>true</static>
+      <pose>-4.5 -4.5 0 0 0 0</pose>
+      <link name="wardrobe_main_link">
+        <collision name="wardrobe_main_collision">
+          <geometry><box><size>1.8 0.5 2.2</size></box></geometry>
+          <pose>0 0 1.1 0 0 0</pose>
+        </collision>
+        <visual name="wardrobe_main_visual">
+          <geometry><box><size>1.8 0.5 2.2</size></box></geometry>
+          <pose>0 0 1.1 0 0 0</pose>
+          <material><ambient>0.55 0.4 0.25 1.0</ambient><diffuse>0.6 0.45 0.3 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 次卧: 单人床 -->
+    <model name="bed_secondary">
+      <static>true</static>
+      <pose>4.5 -2.0 0 0 0 1.5708</pose>
+      <link name="bed_secondary_link">
+        <collision name="bed_secondary_collision">
+          <geometry><box><size>1.0 2.0 0.5</size></box></geometry>
+          <pose>0 0 0.25 0 0 0</pose>
+        </collision>
+        <visual name="bed_secondary_visual">
+          <geometry><box><size>1.0 2.0 0.5</size></box></geometry>
+          <pose>0 0 0.25 0 0 0</pose>
+          <material><ambient>0.85 0.85 0.9 1.0</ambient><diffuse>0.9 0.9 0.95 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 次卧: 衣柜 -->
+    <model name="wardrobe_secondary">
+      <static>true</static>
+      <pose>4.5 -4.5 0 0 0 0</pose>
+      <link name="wardrobe_secondary_link">
+        <collision name="wardrobe_secondary_collision">
+          <geometry><box><size>1.2 0.5 2.0</size></box></geometry>
+          <pose>0 0 1.0 0 0 0</pose>
+        </collision>
+        <visual name="wardrobe_secondary_visual">
+          <geometry><box><size>1.2 0.5 2.0</size></box></geometry>
+          <pose>0 0 1.0 0 0 0</pose>
+          <material><ambient>0.65 0.55 0.5 1.0</ambient><diffuse>0.7 0.6 0.55 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 厨房: 炉灶台 -->
+    <model name="stove">
+      <static>true</static>
+      <pose>-4.5 3.5 0 0 0 3.1416</pose>
+      <link name="stove_link">
+        <collision name="stove_collision">
+          <geometry><box><size>0.6 0.6 0.9</size></box></geometry>
+          <pose>0 0 0.45 0 0 0</pose>
+        </collision>
+        <visual name="stove_visual">
+          <geometry><box><size>0.6 0.6 0.9</size></box></geometry>
+          <pose>0 0 0.45 0 0 0</pose>
+          <material><ambient>0.3 0.3 0.3 1.0</ambient><diffuse>0.35 0.35 0.35 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 厨房: 冰箱 -->
+    <model name="fridge">
+      <static>true</static>
+      <pose>-5.5 3.5 0 0 0 0</pose>
+      <link name="fridge_link">
+        <collision name="fridge_collision">
+          <geometry><box><size>0.7 0.7 1.8</size></box></geometry>
+          <pose>0 0 0.9 0 0 0</pose>
+        </collision>
+        <visual name="fridge_visual">
+          <geometry><box><size>0.7 0.7 1.8</size></box></geometry>
+          <pose>0 0 0.9 0 0 0</pose>
+          <material><ambient>0.85 0.85 0.85 1.0</ambient><diffuse>0.9 0.9 0.9 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 卫生间: 洗手台 -->
+    <model name="sink">
+      <static>true</static>
+      <pose>-3.0 4.5 0 0 0 1.5708</pose>
+      <link name="sink_link">
+        <collision name="sink_collision">
+          <geometry><box><size>0.5 0.4 0.85</size></box></geometry>
+          <pose>0 0 0.425 0 0 0</pose>
+        </collision>
+        <visual name="sink_visual">
+          <geometry><box><size>0.5 0.4 0.85</size></box></geometry>
+          <pose>0 0 0.425 0 0 0</pose>
+          <material><ambient>0.9 0.9 0.9 1.0</ambient><diffuse>0.95 0.95 0.95 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 卫生间: 马桶 -->
+    <model name="toilet">
+      <static>true</static>
+      <pose>-2.0 4.5 0 0 0 0</pose>
+      <link name="toilet_link">
+        <collision name="toilet_collision">
+          <geometry><box><size>0.4 0.55 0.55</size></box></geometry>
+          <pose>0 0 0.275 0 0 0</pose>
+        </collision>
+        <visual name="toilet_visual">
+          <geometry><box><size>0.4 0.55 0.55</size></box></geometry>
+          <pose>0 0 0.275 0 0 0</pose>
+          <material><ambient>0.95 0.95 0.95 1.0</ambient><diffuse>1.0 1.0 1.0 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 卫生间: 洗衣机 -->
+    <model name="washing_machine">
+      <static>true</static>
+      <pose>-4.0 4.5 0 0 0 0</pose>
+      <link name="washing_machine_link">
+        <collision name="washing_machine_collision">
+          <geometry><box><size>0.6 0.6 0.85</size></box></geometry>
+          <pose>0 0 0.425 0 0 0</pose>
+        </collision>
+        <visual name="washing_machine_visual">
+          <geometry><box><size>0.6 0.6 0.85</size></box></geometry>
+          <pose>0 0 0.425 0 0 0</pose>
+          <material><ambient>0.8 0.8 0.85 1.0</ambient><diffuse>0.85 0.85 0.9 1.0</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ==================== 危险区域标记 (半透明视觉标记) ==================== -->
+    <!-- 门槛 -->
+    <model name="threshold_door">
+      <static>true</static>
+      <pose>-2.5 -0.3 0 0 0 0</pose>
+      <link name="threshold_door_link">
+        <collision name="threshold_door_collision">
+          <geometry><box><size>0.12 0.9 0.02</size></box></geometry>
+          <pose>0 0 0.01 0 0 0</pose>
+        </collision>
+        <visual name="threshold_door_visual">
+          <geometry><box><size>0.12 0.9 0.02</size></box></geometry>
+          <pose>0 0 0.01 0 0 0</pose>
+          <material>
+            <ambient>1.0 0.8 0.0 0.5</ambient>
+            <diffuse>1.0 0.8 0.0 0.5</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 阳台门槛 -->
+    <model name="threshold_balcony">
+      <static>true</static>
+      <pose>5.5 -2.5 0 0 0 0</pose>
+      <link name="threshold_balcony_link">
+        <collision name="threshold_balcony_collision">
+          <geometry><box><size>0.12 1.5 0.02</size></box></geometry>
+          <pose>0 0 0.01 0 0 0</pose>
+        </collision>
+        <visual name="threshold_balcony_visual">
+          <geometry><box><size>0.12 1.5 0.02</size></box></geometry>
+          <pose>0 0 0.01 0 0 0</pose>
+          <material>
+            <ambient>1.0 0.8 0.0 0.4</ambient>
+            <diffuse>1.0 0.8 0.0 0.4</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 湿滑区标记 (卫生间) -->
+    <model name="wet_zone">
+      <static>true</static>
+      <pose>-3.0 4.0 0 0 0 0</pose>
+      <link name="wet_zone_link">
+        <visual name="wet_zone_visual">
+          <geometry><box><size>2.0 2.0 0.005</size></box></geometry>
+          <pose>0 0 0.003 0 0 0</pose>
+          <material>
+            <ambient>0.0 0.3 0.8 0.3</ambient>
+            <diffuse>0.0 0.3 0.8 0.3</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

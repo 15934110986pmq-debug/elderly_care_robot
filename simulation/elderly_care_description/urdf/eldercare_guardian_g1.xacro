@@ -1,0 +1,1012 @@
+<?xml version="1.0"?>
+<!--
+  ============================================================================
+  ElderCare Guardian G1 - 居家陪护巡检机器人
+  完整的 URDF/XACRO 模型定义
+
+  物理规格:
+    - 总高度: 120cm | 宽度: 45cm | 深度: 50cm
+    - 重量: ~25kg | 电池: 24V Li-ion
+    - 驱动方式: 差速驱动 (2×驱动轮 + 2×万向轮)
+    - 最大速度: 正常1.0m/s, 紧急2.0m/s
+
+  核心部件清单:
+    1.  底盘框架 (aluminum alloy chassis)
+    2.  差速驱动系统 (2×驱动轮 + 2×万向轮)
+    3.  机身主体 (圆柱形机身, 内置Jetson Orin Nano + 电池 + 电机控制器)
+    4.  2D LiDAR (顶置, 360°, 12m测距)
+    5.  RGB-D深度相机 (Intel RealSense D435i + 2-DOF云台)
+    6.  触摸显示屏 (7寸LCD, 正面安装)
+    7.  麦克风阵列 (4阵列, 顶部安装)
+    8.  扬声器 (正面格栅内)
+    9.  LED灯环 (RGB, 机身顶部环绕)
+    10. 碰撞传感器 (前后各一)
+    11. 超声波传感器 (前/后/左/右 共4个)
+    12. 悬崖/边缘检测传感器 (底部4个红外)
+    13. IMU (内置加速度计+陀螺仪)
+  ============================================================================
+-->
+<robot name="eldercare_guardian_g1" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ==================== 材质定义 ==================== -->
+  <material name="white">
+    <color rgba="0.95 0.95 0.95 1.0"/>
+  </material>
+  <material name="gray">
+    <color rgba="0.6 0.6 0.6 1.0"/>
+  </material>
+  <material name="dark_gray">
+    <color rgba="0.3 0.3 0.3 1.0"/>
+  </material>
+  <material name="black">
+    <color rgba="0.1 0.1 0.1 1.0"/>
+  </material>
+  <material name="blue">
+    <color rgba="0.2 0.4 0.9 1.0"/>
+  </material>
+  <material name="green">
+    <color rgba="0.1 0.8 0.3 1.0"/>
+  </material>
+  <material name="red">
+    <color rgba="0.9 0.1 0.1 1.0"/>
+  </material>
+  <material name="orange">
+    <color rgba="1.0 0.5 0.1 1.0"/>
+  </material>
+  <material name="silver">
+    <color rgba="0.75 0.75 0.78 1.0"/>
+  </material>
+
+  <!-- ==================== 宏: 驱动轮 ==================== -->
+  <xacro:macro name="drive_wheel" params="name prefix side reflect">
+    <!-- 驱动轮: 直径20cm, 宽度4cm, 橡胶材质 -->
+    <link name="${name}_wheel">
+      <visual>
+        <geometry>
+          <cylinder radius="0.10" length="0.04"/>
+        </geometry>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <material name="black"/>
+      </visual>
+      <collision>
+        <geometry>
+          <cylinder radius="0.10" length="0.04"/>
+        </geometry>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+      </collision>
+      <inertial>
+        <mass value="0.5"/>
+        <inertia
+          ixx="0.00125" ixy="0" ixz="0"
+          iyy="0.00125" iyz="0"
+          izz="0.0025"/>
+      </inertial>
+    </link>
+
+    <joint name="${name}_wheel_joint" type="continuous">
+      <parent link="${prefix}"/>
+      <child link="${name}_wheel"/>
+      <origin xyz="0 ${reflect*0.225} -0.05" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit effort="100" velocity="10"/>
+      <dynamics damping="0.1" friction="0.0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- ==================== 宏: 万向轮 ==================== -->
+  <xacro:macro name="caster_wheel" params="name prefix x y reflect">
+    <!-- 万向轮: 直径5cm, 宽度2cm -->
+    <link name="${name}_wheel">
+      <visual>
+        <geometry>
+          <sphere radius="0.025"/>
+        </geometry>
+        <material name="dark_gray"/>
+      </visual>
+      <collision>
+        <geometry>
+          <sphere radius="0.025"/>
+        </geometry>
+      </collision>
+      <inertial>
+        <mass value="0.1"/>
+        <inertia
+          ixx="0.000031" ixy="0" ixz="0"
+          iyy="0.000031" iyz="0"
+          izz="0.00005"/>
+      </inertial>
+    </link>
+
+    <link name="${name}_caster_mount">
+      <visual>
+        <geometry>
+          <cylinder radius="0.015" length="0.03"/>
+        </geometry>
+        <material name="gray"/>
+      </visual>
+      <inertial>
+        <mass value="0.05"/>
+        <inertia
+          ixx="0.00001" ixy="0" ixz="0"
+          iyy="0.00001" iyz="0"
+          izz="0.00001"/>
+      </inertial>
+    </link>
+
+    <joint name="${name}_caster_mount_joint" type="fixed">
+      <parent link="${prefix}"/>
+      <child link="${name}_caster_mount"/>
+      <origin xyz="${x} ${reflect*0.15} -0.09" rpy="0 0 0"/>
+    </joint>
+
+    <joint name="${name}_wheel_joint" type="continuous">
+      <parent link="${name}_caster_mount"/>
+      <child link="${name}_wheel"/>
+      <origin xyz="0 0 -0.025" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit effort="10" velocity="100"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- ==================== 宏: 超声波传感器 ==================== -->
+  <xacro:macro name="ultrasonic_sensor" params="name prefix x y z yaw">
+    <link name="${name}_sensor">
+      <visual>
+        <geometry>
+          <cylinder radius="0.015" length="0.02"/>
+        </geometry>
+        <origin xyz="0 0 0.01" rpy="0 0 0"/>
+        <material name="silver"/>
+      </visual>
+      <collision>
+        <geometry>
+          <cylinder radius="0.015" length="0.02"/>
+        </geometry>
+      </collision>
+      <inertial>
+        <mass value="0.01"/>
+        <inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/>
+      </inertial>
+    </link>
+
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${prefix}"/>
+      <child link="${name}_sensor"/>
+      <origin xyz="${x} ${y} ${z}" rpy="0 0 ${yaw}"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- ===================================================================== -->
+  <!--                         机器人基础结构                                  -->
+  <!-- ===================================================================== -->
+
+  <!-- base_footprint: 里程计参考零点 (地面投影) -->
+  <link name="base_footprint"/>
+
+  <!-- ========== 1. 底盘框架 (Chassis) ========== -->
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <box size="0.45 0.50 0.10"/>
+      </geometry>
+      <origin xyz="0 0 0.05" rpy="0 0 0"/>
+      <material name="dark_gray"/>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="0.45 0.50 0.10"/>
+      </geometry>
+      <origin xyz="0 0 0.05" rpy="0 0 0"/>
+    </collision>
+    <inertial>
+      <mass value="8.0"/>
+      <origin xyz="0 0 0.05" rpy="0 0 0"/>
+      <inertia
+        ixx="0.15" ixy="0" ixz="0"
+        iyy="0.17" iyz="0"
+        izz="0.20"/>
+    </inertial>
+  </link>
+
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0.15" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 底盘护板 - 前面 -->
+  <link name="chassis_front_guard">
+    <visual>
+      <geometry>
+        <box size="0.45 0.02 0.08"/>
+      </geometry>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <material name="gray">
+        <color rgba="0.5 0.5 0.55 0.7"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="0.45 0.02 0.08"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.5"/>
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.002"/>
+    </inertial>
+  </link>
+  <joint name="chassis_front_guard_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="chassis_front_guard"/>
+    <origin xyz="0 0.25 0.05" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 2. 驱动轮 ========== -->
+  <xacro:drive_wheel name="left_drive" prefix="base_link" side="left" reflect="1"/>
+  <xacro:drive_wheel name="right_drive" prefix="base_link" side="right" reflect="-1"/>
+
+  <!-- ========== 3. 万向轮 (前后各一) ========== -->
+  <xacro:caster_wheel name="front_left" prefix="base_link" x="0.15" y="0.25" reflect="1"/>
+  <xacro:caster_wheel name="front_right" prefix="base_link" x="0.15" y="0.25" reflect="-1"/>
+  <xacro:caster_wheel name="rear_left" prefix="base_link" x="-0.15" y="-0.25" reflect="1"/>
+  <xacro:caster_wheel name="rear_right" prefix="base_link" x="-0.15" y="-0.25" reflect="-1"/>
+
+  <!-- ========== 4. 机身主体 (Body Cylinder) ========== -->
+  <!-- 圆柱形机身: 半径17.5cm, 高度60cm -->
+  <link name="body">
+    <visual>
+      <geometry>
+        <cylinder radius="0.175" length="0.60"/>
+      </geometry>
+      <origin xyz="0 0 0.30" rpy="0 0 0"/>
+      <material name="white"/>
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder radius="0.175" length="0.60"/>
+      </geometry>
+      <origin xyz="0 0 0.30" rpy="0 0 0"/>
+    </collision>
+    <inertial>
+      <mass value="6.0"/>
+      <origin xyz="0 0 0.30" rpy="0 0 0"/>
+      <inertia
+        ixx="0.20" ixy="0" ixz="0"
+        iyy="0.20" iyz="0"
+        izz="0.10"/>
+    </inertial>
+  </link>
+
+  <joint name="body_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="body"/>
+    <origin xyz="0 0 0.10" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 机身装饰环 - 底部 -->
+  <link name="body_ring_bottom">
+    <visual>
+      <geometry>
+        <cylinder radius="0.18" length="0.02"/>
+      </geometry>
+      <material name="blue"/>
+    </visual>
+    <inertial>
+      <mass value="0.1"/>
+      <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+    </inertial>
+  </link>
+  <joint name="body_ring_bottom_joint" type="fixed">
+    <parent link="body"/>
+    <child link="body_ring_bottom"/>
+    <origin xyz="0 0 0.02" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 5. LED灯环 (机身顶部) ========== -->
+  <link name="led_ring">
+    <visual>
+      <geometry>
+        <cylinder radius="0.18" length="0.015"/>
+      </geometry>
+      <material name="green">
+        <color rgba="0.0 1.0 0.0 1.0"/>
+      </material>
+    </visual>
+    <inertial>
+      <mass value="0.05"/>
+      <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.00005"/>
+    </inertial>
+  </link>
+  <joint name="led_ring_joint" type="fixed">
+    <parent link="body"/>
+    <child link="led_ring"/>
+    <origin xyz="0 0 0.60" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 6. 触摸显示屏 (7寸LCD) ========== -->
+  <!-- 安装在机身正面, 高度约100cm -->
+  <link name="display_screen">
+    <visual>
+      <geometry>
+        <box size="0.16 0.02 0.10"/>
+      </geometry>
+      <origin xyz="0.08 0 -0.05" rpy="0.2618 0 0"/>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="0.16 0.02 0.10"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.3"/>
+      <inertia
+        ixx="0.0005" ixy="0" ixz="0"
+        iyy="0.0003" iyz="0"
+        izz="0.0006"/>
+    </inertial>
+  </link>
+  <joint name="display_joint" type="fixed">
+    <parent link="body"/>
+    <child link="display_screen"/>
+    <origin xyz="0 0 0.45" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 显示屏边框 -->
+  <link name="display_bezel">
+    <visual>
+      <geometry>
+        <box size="0.18 0.025 0.12"/>
+      </geometry>
+      <material name="silver"/>
+    </visual>
+    <inertial>
+      <mass value="0.15"/>
+      <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0002"/>
+    </inertial>
+  </link>
+  <joint name="display_bezel_joint" type="fixed">
+    <parent link="body"/>
+    <child link="display_bezel"/>
+    <origin xyz="0 0.172 0.45" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 7. 紧急停止按钮 ========== -->
+  <link name="emergency_stop">
+    <visual>
+      <geometry>
+        <cylinder radius="0.03" length="0.02"/>
+      </geometry>
+      <material name="red"/>
+    </visual>
+    <inertial>
+      <mass value="0.05"/>
+      <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/>
+    </inertial>
+  </link>
+  <joint name="emergency_stop_joint" type="fixed">
+    <parent link="body"/>
+    <child link="emergency_stop"/>
+    <origin xyz="0 0 0.62" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 8. 传感器立柱 (Sensor Mast) ========== -->
+  <link name="sensor_mast">
+    <visual>
+      <geometry>
+        <cylinder radius="0.04" length="0.30"/>
+      </geometry>
+      <origin xyz="0 0 0.15" rpy="0 0 0"/>
+      <material name="dark_gray"/>
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder radius="0.04" length="0.30"/>
+      </geometry>
+      <origin xyz="0 0 0.15" rpy="0 0 0"/>
+    </collision>
+    <inertial>
+      <mass value="0.5"/>
+      <inertia
+        ixx="0.005" ixy="0" ixz="0"
+        iyy="0.005" iyz="0"
+        izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="sensor_mast_joint" type="fixed">
+    <parent link="body"/>
+    <child link="sensor_mast"/>
+    <origin xyz="0 0 0.60" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 9. 顶部传感器平台 ========== -->
+  <link name="sensor_platform">
+    <visual>
+      <geometry>
+        <box size="0.20 0.15 0.02"/>
+      </geometry>
+      <material name="gray"/>
+    </visual>
+    <inertial>
+      <mass value="0.3"/>
+      <inertia
+        ixx="0.001" ixy="0" ixz="0"
+        iyy="0.001" iyz="0"
+        izz="0.0015"/>
+    </inertial>
+  </link>
+  <joint name="sensor_platform_joint" type="fixed">
+    <parent link="sensor_mast"/>
+    <child link="sensor_platform"/>
+    <origin xyz="0 0 0.30" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 10. 2D LiDAR (顶部安装, 360°扫描) ========== -->
+  <!-- 模拟 EAI YDLIDAR X4 / Slamtec RPLIDAR A2 -->
+  <link name="lidar_link">
+    <visual>
+      <geometry>
+        <cylinder radius="0.05" length="0.04"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder radius="0.05" length="0.04"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.2"/>
+      <inertia
+        ixx="0.0001" ixy="0" ixz="0"
+        iyy="0.0001" iyz="0"
+        izz="0.0002"/>
+    </inertial>
+  </link>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="sensor_platform"/>
+    <child link="lidar_link"/>
+    <origin xyz="0 0 0.04" rpy="0 0 0"/>
+  </joint>
+
+  <!-- LiDAR 旋转部件 -->
+  <link name="lidar_scan">
+    <visual>
+      <geometry>
+        <cylinder radius="0.048" length="0.01"/>
+      </geometry>
+      <material name="blue">
+        <color rgba="0.0 0.5 1.0 0.8"/>
+      </material>
+    </visual>
+    <inertial>
+      <mass value="0.05"/>
+      <inertia
+        ixx="0.00003" ixy="0" ixz="0"
+        iyy="0.00003" iyz="0"
+        izz="0.00005"/>
+    </inertial>
+  </link>
+  <joint name="lidar_scan_joint" type="continuous">
+    <parent link="lidar_link"/>
+    <child link="lidar_scan"/>
+    <origin xyz="0 0 0.025" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="1" velocity="10"/>
+  </joint>
+
+  <!-- ========== 11. 2-DOF 云台 (Pan-Tilt Unit) ========== -->
+  <!-- Pan 底座 (水平旋转) -->
+  <link name="pan_base">
+    <visual>
+      <geometry>
+        <cylinder radius="0.03" length="0.03"/>
+      </geometry>
+      <material name="dark_gray"/>
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder radius="0.03" length="0.03"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.15"/>
+      <inertia
+        ixx="0.00005" ixy="0" ixz="0"
+        iyy="0.00005" iyz="0"
+        izz="0.0001"/>
+    </inertial>
+  </link>
+  <joint name="pan_joint" type="revolute">
+    <parent link="sensor_platform"/>
+    <child link="pan_base"/>
+    <origin xyz="0.05 0 0.03" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" lower="-1.57" upper="1.57" velocity="3.14"/>
+  </joint>
+
+  <!-- Tilt 支架 (俯仰) -->
+  <link name="tilt_bracket">
+    <visual>
+      <geometry>
+        <box size="0.03 0.03 0.05"/>
+      </geometry>
+      <material name="gray"/>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="0.03 0.03 0.05"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.1"/>
+      <inertia
+        ixx="0.00003" ixy="0" ixz="0"
+        iyy="0.00003" iyz="0"
+        izz="0.00005"/>
+    </inertial>
+  </link>
+  <joint name="tilt_joint" type="revolute">
+    <parent link="pan_base"/>
+    <child link="tilt_bracket"/>
+    <origin xyz="0 0 0.03" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="10" lower="-0.5236" upper="1.0472" velocity="3.14"/>
+  </joint>
+
+  <!-- ========== 12. RGB-D 深度相机 (Intel RealSense D435i) ========== -->
+  <!-- 安装在云台上 -->
+  <link name="camera_link">
+    <visual>
+      <geometry>
+        <box size="0.09 0.025 0.025"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="0.09 0.025 0.025"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.075"/>
+      <inertia
+        ixx="0.00002" ixy="0" ixz="0"
+        iyy="0.00002" iyz="0"
+        izz="0.00003"/>
+    </inertial>
+  </link>
+
+  <!-- RGB 相机光学框架 (前方向 = +x, up = +z) -->
+  <link name="camera_depth_frame"/>
+  <joint name="camera_depth_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_depth_frame"/>
+    <origin xyz="0.045 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <link name="camera_rgb_frame"/>
+  <joint name="camera_rgb_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_rgb_frame"/>
+    <origin xyz="0.045 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <joint name="camera_mount_joint" type="fixed">
+    <parent link="tilt_bracket"/>
+    <child link="camera_link"/>
+    <origin xyz="0 0 0.025" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 13. 麦克风阵列 (4-Mic Array, 顶部安装) ========== -->
+  <xacro:macro name="mic_element" params="name prefix angle radius">
+    <link name="${name}">
+      <visual>
+        <geometry>
+          <cylinder radius="0.008" length="0.015"/>
+        </geometry>
+        <origin xyz="0 0 0.0075" rpy="0 0 0"/>
+        <material name="silver"/>
+      </visual>
+      <inertial>
+        <mass value="0.005"/>
+        <inertia ixx="1e-7" ixy="0" ixz="0" iyy="1e-7" iyz="0" izz="1e-7"/>
+      </inertial>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${prefix}"/>
+      <child link="${name}"/>
+      <origin xyz="${radius*cos(angle)} ${radius*sin(angle)} 0.015" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- 4个麦克风均匀分布 -->
+  <xacro:mic_element name="mic_0" prefix="sensor_platform" angle="0" radius="0.06"/>
+  <xacro:mic_element name="mic_1" prefix="sensor_platform" angle="1.5708" radius="0.06"/>
+  <xacro:mic_element name="mic_2" prefix="sensor_platform" angle="3.1416" radius="0.06"/>
+  <xacro:mic_element name="mic_3" prefix="sensor_platform" angle="4.7124" radius="0.06"/>
+
+  <!-- ========== 14. 扬声器 (正面格栅内) ========== -->
+  <link name="speaker">
+    <visual>
+      <geometry>
+        <cylinder radius="0.04" length="0.015"/>
+      </geometry>
+      <origin xyz="0 0 0.0075" rpy="1.5708 0 0"/>
+      <material name="dark_gray">
+        <color rgba="0.25 0.25 0.25 1.0"/>
+      </material>
+    </visual>
+    <inertial>
+      <mass value="0.08"/>
+      <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/>
+    </inertial>
+  </link>
+  <joint name="speaker_joint" type="fixed">
+    <parent link="body"/>
+    <child link="speaker"/>
+    <origin xyz="0 0.175 0.35" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 15. 超声波传感器 (前/后/左/右) ========== -->
+  <xacro:ultrasonic_sensor name="ultrasonic_front" prefix="body" x="0" y="0.18" z="0.25" yaw="0"/>
+  <xacro:ultrasonic_sensor name="ultrasonic_rear" prefix="body" x="0" y="-0.18" z="0.25" yaw="3.1416"/>
+  <xacro:ultrasonic_sensor name="ultrasonic_left" prefix="body" x="-0.18" y="0" z="0.25" yaw="1.5708"/>
+  <xacro:ultrasonic_sensor name="ultrasonic_right" prefix="body" x="0.18" y="0" z="0.25" yaw="-1.5708"/>
+
+  <!-- ========== 16. 碰撞传感器 (前/后保险杠) ========== -->
+  <link name="bumper_front">
+    <visual>
+      <geometry>
+        <box size="0.40 0.03 0.06"/>
+      </geometry>
+      <material name="dark_gray">
+        <color rgba="0.2 0.2 0.2 0.5"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="0.40 0.03 0.06"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.3"/>
+      <inertia ixx="0.0005" ixy="0" ixz="0" iyy="0.0005" iyz="0" izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="bumper_front_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="bumper_front"/>
+    <origin xyz="0 0.26 0.06" rpy="0 0 0"/>
+  </joint>
+
+  <link name="bumper_rear">
+    <visual>
+      <geometry>
+        <box size="0.40 0.03 0.06"/>
+      </geometry>
+      <material name="dark_gray">
+        <color rgba="0.2 0.2 0.2 0.5"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="0.40 0.03 0.06"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.3"/>
+      <inertia ixx="0.0005" ixy="0" ixz="0" iyy="0.0005" iyz="0" izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="bumper_rear_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="bumper_rear"/>
+    <origin xyz="0 -0.26 0.06" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 17. IMU (惯性测量单元) ========== -->
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed">
+    <parent link="body"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 0.30" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 18. 悬崖传感器 (底部4个红外) ========== -->
+  <xacro:macro name="cliff_sensor" params="name prefix x y">
+    <link name="${name}">
+      <visual>
+        <geometry>
+          <cylinder radius="0.01" length="0.01"/>
+        </geometry>
+        <material name="red">
+          <color rgba="1.0 0.0 0.0 0.5"/>
+        </material>
+      </visual>
+      <inertial>
+        <mass value="0.005"/>
+        <inertia ixx="1e-7" ixy="0" ixz="0" iyy="1e-7" iyz="0" izz="1e-7"/>
+      </inertial>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${prefix}"/>
+      <child link="${name}"/>
+      <origin xyz="${x} ${y} -0.045" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:cliff_sensor name="cliff_front_left" prefix="base_link" x="0.15" y="0.20"/>
+  <xacro:cliff_sensor name="cliff_front_right" prefix="base_link" x="0.15" y="-0.20"/>
+  <xacro:cliff_sensor name="cliff_rear_left" prefix="base_link" x="-0.15" y="0.20"/>
+  <xacro:cliff_sensor name="cliff_rear_right" prefix="base_link" x="-0.15" y="-0.20"/>
+
+  <!-- ===================================================================== -->
+  <!--                      GAZEBO 仿真插件                                  -->
+  <!-- ===================================================================== -->
+
+  <!-- Gazebo 颜色 (使用 Gazebo 材质) -->
+  <gazebo reference="base_link">
+    <material>Gazebo/DarkGrey</material>
+    <turnGravityOff>false</turnGravityOff>
+  </gazebo>
+  <gazebo reference="body">
+    <material>Gazebo/White</material>
+  </gazebo>
+  <gazebo reference="led_ring">
+    <material>Gazebo/GreenTransparent</material>
+  </gazebo>
+  <gazebo reference="emergency_stop">
+    <material>Gazebo/Red</material>
+  </gazebo>
+
+  <!-- ========== 差速驱动插件 ========== -->
+  <!-- 来源: ros-humble-gazebo-ros-pkgs (GitHub: ros-simulation/gazebo_ros_pkgs) -->
+  <gazebo>
+    <plugin name="eldercare_diff_drive" filename="libgazebo_ros_diff_drive.so">
+      <!-- 里程计坐标系 -->
+      <ros>
+        <namespace>/eldercare</namespace>
+        <remapping>cmd_vel:=cmd_vel</remapping>
+        <remapping>odom:=odom</remapping>
+      </ros>
+
+      <!-- 更新频率 -->
+      <update_rate>50</update_rate>
+
+      <!-- 左右驱动轮关节 -->
+      <left_joint>left_drive_wheel_joint</left_joint>
+      <right_joint>right_drive_wheel_joint</right_joint>
+
+      <!-- 运动学参数 -->
+      <wheel_separation>0.45</wheel_separation>   <!-- 轮间距 = 2 × 0.225m -->
+      <wheel_diameter>0.20</wheel_diameter>        <!-- 轮径 20cm -->
+      <max_wheel_torque>50.0</max_wheel_torque>
+      <max_wheel_acceleration>3.0</max_wheel_acceleration>
+
+      <!-- 里程计发布 -->
+      <publish_odom>true</publish_odom>
+      <publish_odom_tf>true</publish_odom_tf>
+      <publish_wheel_tf>false</publish_wheel_tf>
+
+      <!-- 里程计协方差 -->
+      <odometry_frame>odom</odometry_frame>
+      <robot_base_frame>base_footprint</robot_base_frame>
+      <odometry_source>world</odometry_source>
+
+      <!-- 速度命令超时 -->
+      <cmd_vel_timeout>0.5</cmd_vel_timeout>
+
+      <!-- 里程计噪声模型 (GPS级别的协方差) -->
+      <linear_velocity_std>0.01</linear_velocity_std>
+      <angular_velocity_std>0.01</angular_velocity_std>
+    </plugin>
+  </gazebo>
+
+  <!-- ========== 2D LiDAR 仿真 ========== -->
+  <!-- 来源: ros-humble-gazebo-ros-pkgs (GitHub: ros-simulation/gazebo_ros_pkgs) -->
+  <gazebo reference="lidar_link">
+    <sensor name="lidar_sensor" type="ray">
+      <pose>0 0 0 0 0 0</pose>
+      <visualize>true</visualize>
+      <update_rate>10</update_rate>
+      <ray>
+        <scan>
+          <horizontal>
+            <samples>360</samples>
+            <resolution>1.0</resolution>
+            <min_angle>-3.14159</min_angle>
+            <max_angle>3.14159</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.12</min>
+          <max>12.0</max>
+          <resolution>0.015</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.015</stddev>
+        </noise>
+      </ray>
+      <plugin name="eldercare_lidar_controller" filename="libgazebo_ros_ray_sensor.so">
+        <ros>
+          <namespace>/eldercare</namespace>
+          <remapping>~/out:=scan</remapping>
+        </ros>
+        <output_type>sensor_msgs/LaserScan</output_type>
+        <frame_name>lidar_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- ========== RGB-D 深度相机仿真 ========== -->
+  <!-- 来源: ros-humble-gazebo-ros-pkgs (GitHub: ros-simulation/gazebo_ros_pkgs) -->
+  <gazebo reference="camera_link">
+    <sensor name="rgbd_camera" type="depth">
+      <update_rate>30</update_rate>
+      <camera>
+        <horizontal_fov>1.089</horizontal_fov>
+        <image>
+          <format>R8G8B8</format>
+          <width>1280</width>
+          <height>720</height>
+        </image>
+        <depth_camera>
+          <format>R16</format>
+        </depth_camera>
+        <clip>
+          <near>0.1</near>
+          <far>10.0</far>
+        </clip>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.007</stddev>
+        </noise>
+      </camera>
+      <plugin name="eldercare_rgbd_controller" filename="libgazebo_ros_camera.so">
+        <ros>
+          <namespace>/eldercare</namespace>
+        </ros>
+        <camera_name>camera</camera_name>
+        <frame_name>camera_rgb_frame</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- ========== IMU 仿真 ========== -->
+  <gazebo reference="imu_link">
+    <gravity>true</gravity>
+    <sensor name="imu_sensor" type="imu">
+      <always_on>true</always_on>
+      <update_rate>200</update_rate>
+      <visualize>true</visualize>
+      <imu>
+        <angular_velocity>
+          <x>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>1.0e-5</stddev>
+            </noise>
+          </x>
+          <y>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>1.0e-5</stddev>
+            </noise>
+          </y>
+          <z>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>1.0e-5</stddev>
+            </noise>
+          </z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.001</stddev>
+            </noise>
+          </x>
+          <y>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.001</stddev>
+            </noise>
+          </y>
+          <z>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.001</stddev>
+            </noise>
+          </z>
+        </linear_acceleration>
+      </imu>
+      <plugin name="eldercare_imu_controller" filename="libgazebo_ros_imu_sensor.so">
+        <ros>
+          <namespace>/eldercare</namespace>
+          <remapping>~/out:=imu</remapping>
+        </ros>
+        <frame_name>imu_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- ========== 超声波传感器仿真 (4个) ========== -->
+  <xacro:macro name="gazebo_ultrasonic" params="name frame_id yaw">
+    <gazebo reference="${name}_sensor">
+      <sensor name="${name}_sonar" type="ray">
+        <pose>0 0 0 0 0 ${yaw}</pose>
+        <visualize>false</visualize>
+        <update_rate>20</update_rate>
+        <ray>
+          <scan>
+            <horizontal>
+              <samples>3</samples>
+              <resolution>1.0</resolution>
+              <min_angle>-0.26</min_angle>
+              <max_angle>0.26</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>0.02</min>
+            <max>4.0</max>
+            <resolution>0.01</resolution>
+          </range>
+        </ray>
+        <plugin name="${name}_sonar_plugin" filename="libgazebo_ros_ray_sensor.so">
+          <ros>
+            <namespace>/eldercare</namespace>
+          </ros>
+          <output_type>sensor_msgs/Range</output_type>
+          <radiation_type>ultrasound</radiation_type>
+          <frame_name>${frame_id}</frame_name>
+        </plugin>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:gazebo_ultrasonic name="ultrasonic_front" frame_id="ultrasonic_front_sensor" yaw="0"/>
+  <xacro:gazebo_ultrasonic name="ultrasonic_rear" frame_id="ultrasonic_rear_sensor" yaw="3.1416"/>
+  <xacro:gazebo_ultrasonic name="ultrasonic_left" frame_id="ultrasonic_left_sensor" yaw="1.5708"/>
+  <xacro:gazebo_ultrasonic name="ultrasonic_right" frame_id="ultrasonic_right_sensor" yaw="-1.5708"/>
+
+  <!-- ========== 碰撞传感器仿真 (前后接触) ========== -->
+  <gazebo reference="bumper_front">
+    <sensor name="bumper_front_contact" type="contact">
+      <always_on>true</always_on>
+      <update_rate>100</update_rate>
+      <contact>
+        <collision>bumper_front_collision</collision>
+      </contact>
+      <plugin name="bumper_front_plugin" filename="libgazebo_ros_bumper.so">
+        <ros>
+          <namespace>/eldercare</namespace>
+        </ros>
+        <bumper_topic_name>bumper_front</bumper_topic_name>
+        <frame_name>bumper_front</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <gazebo reference="bumper_rear">
+    <sensor name="bumper_rear_contact" type="contact">
+      <always_on>true</always_on>
+      <update_rate>100</update_rate>
+      <contact>
+        <collision>bumper_rear_collision</collision>
+      </contact>
+      <plugin name="bumper_rear_plugin" filename="libgazebo_ros_bumper.so">
+        <ros>
+          <namespace>/eldercare</namespace>
+        </ros>
+        <bumper_topic_name>bumper_rear</bumper_topic_name>
+        <frame_name>bumper_rear</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+</robot>

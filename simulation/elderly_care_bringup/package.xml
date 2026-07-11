@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>elderly_care_bringup</name>
+  <version>1.0.0</version>
+  <description>ElderCare Guardian G1 - Unified bringup launch files and config</description>
+  <maintainer email="eldercare@example.com">ElderCare Team</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>elderly_care_description</exec_depend>
+  <exec_depend>elderly_care_gazebo</exec_depend>
+  <exec_depend>elderly_care_navigation</exec_depend>
+  <exec_depend>elderly_care_nodes</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
