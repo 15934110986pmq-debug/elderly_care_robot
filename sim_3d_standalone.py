@@ -31,7 +31,7 @@ class Sim:
         self.planner = ImprovedAStar(self.smap)
         self.mode = PatrolMode.NORMAL
         self.step_n = 0
-        self.robot = list(g2w(60, 50))  # center of apartment
+        self.robot = list(g2w(30, 70))  # living room center (free cell)
         self.robot_theta = 0.0
         self.person = list(g2w(50, 30))
         self.trail = deque(maxlen=600)
@@ -315,7 +315,7 @@ def update():
     global t_acc, paused
     if paused: return
     dt = time.dt; t_acc += dt
-    if t_acc > 1/30: sim.update(t_acc); t_acc=0.0
+    if t_acc >= 1/30: sim.update(t_acc); t_acc=0.0
     scene3d.sync()
 
     # Path/trail updates (every 10 frames for performance)
@@ -364,7 +364,7 @@ def update():
         else: alert_lines[i].text=""
     # Diagnostic marker
     fps = int(1/time.dt) if time.dt>0 else 0
-    diag_marker.text = f"[{'PAUSED' if paused else 'LIVE'}] cam:{cam_dist:.0f}m fps:{fps} step:{sim.step_n}"
+    diag_marker.text = f"[{'PAUSED' if paused else 'LIVE'}] fps:{fps} step:{sim.step_n}"
 
 def input(key):
     global paused
