@@ -302,8 +302,9 @@ alert_title = Text("Alert Log", position=(-0.58,-0.10), scale=1.1, color=color.y
 alert_lines = [Text("", position=(-0.58,-0.17-i*0.04), scale=0.75, color=color.red) for i in range(5)]
 Text("Left-drag:Orbit | Right-drag:Pan | Scroll:Zoom | SPACE:Pause | ESC:Quit",
      position=(0,-0.48), scale=0.6, origin=(0,0), color=color.rgba(160,160,160,160))
+diag_marker = Text("", position=(0.62,-0.45), scale=0.55, origin=(0,0), color=color.rgba(100,255,100,200))
 
-paused = False; t_acc = 0.0
+paused = False; t_acc = 0.0; _scroll = 0.0  # Ursina 7.0: track scroll via input()
 
 print("="*50)
 print("  ElderCare Guardian Robot - 3D Demo")
@@ -312,7 +313,7 @@ print("  SPACE:Pause | ESC:Quit | Mouse:Orbit/Pan/Zoom")
 print()
 
 def update():
-    global t_acc, cam_target, cam_dist, cam_az, cam_el, _drag, _rdrag, _lmouse
+    global t_acc, cam_target, cam_dist, cam_az, cam_el, _drag, _rdrag, _lmouse, _scroll, paused
     if paused: return
     dt = time.dt; t_acc += dt
     if t_acc > 1/30: sim.update(t_acc); t_acc=0.0
@@ -334,7 +335,8 @@ def update():
             cam_target -= rvec*dx*cam_dist*2 + Vec3(0,1,0)*dy*cam_dist*2
             _lmouse=(mouse.x,mouse.y)
     else: _rdrag=False
-    cam_dist -= mouse.scroll_y*0.5; cam_dist=max(3,min(25,cam_dist))
+    cam_dist -= _scroll*0.5; cam_dist=max(3,min(25,cam_dist))
+    _scroll = 0  # consumed
     az,el = math.radians(cam_az),math.radians(cam_el)
     camera.position = (cam_target.x+cam_dist*math.cos(el)*math.sin(az),
                        cam_target.y+cam_dist*math.sin(el),
@@ -385,10 +387,15 @@ def update():
             s,msg=al[-(i+1)]; alert_lines[i].text=f"[{s}] {msg}"
             alert_lines[i].color=color.red if "FALL" in msg else color.orange
         else: alert_lines[i].text=""
+    # Diagnostic marker
+    fps = int(1/time.dt) if time.dt>0 else 0
+    diag_marker.text = f"[{'PAUSED' if paused else 'LIVE'}] cam:{cam_dist:.0f}m fps:{fps} step:{sim.step_n}"
 
 def input(key):
-    global paused
+    global paused, _scroll
     if key=='space': paused=not paused; print("[PAUSED]" if paused else "[RESUMED]")
+    elif key=='scroll up': _scroll += 1
+    elif key=='scroll down': _scroll -= 1
     elif key=='escape':
         print(f"\n[Done] Steps:{sim.step_n} Fall:{sim.stats['fall']} Fire:{sim.stats['fire']}")
         application.quit()
