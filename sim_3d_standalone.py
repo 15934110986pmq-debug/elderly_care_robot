@@ -28,6 +28,27 @@ from path_planner import ImprovedAStar
 from patrol_controller import PatrolMode
 
 # =============================================================================
+# Procedural cylinder mesh (Ursina lacks a built-in cylinder model)
+# =============================================================================
+def _make_cylinder_mesh(radius=0.5, height=1.0, segments=24):
+    verts = [Vec3(0, height/2, 0), Vec3(0, -height/2, 0)]
+    for i in range(segments):
+        a = 2 * math.pi * i / segments
+        verts.append(Vec3(radius * math.cos(a), height/2, radius * math.sin(a)))
+    for i in range(segments):
+        a = 2 * math.pi * i / segments
+        verts.append(Vec3(radius * math.cos(a), -height/2, radius * math.sin(a)))
+    tris = []
+    for i in range(segments):
+        j = (i + 1) % segments
+        ti, bi = 2 + i, 2 + segments + i
+        tj, bj = 2 + j, 2 + segments + j
+        tris.extend([(0, ti, tj), (1, bj, bi), (ti, bi, tj), (tj, bi, bj)])
+    return Mesh(vertices=verts, triangles=tris, mode='triangle')
+
+cylinder_mesh = None  # created lazily after Ursina() init
+
+# =============================================================================
 # Constants
 # =============================================================================
 MAP_W, MAP_H = 120, 100        # grid cells
@@ -159,7 +180,7 @@ class HomeBuilder:
                        color=color.rgb(50, 50, 50), parent=self.container)
                 for bx, bz in [(-0.12, -0.12), (0.12, -0.12),
                                (-0.12, 0.12), (0.12, 0.12)]:
-                    Entity(model='cylinder', scale=(0.08, 0.01, 0.08),
+                    Entity(model=cylinder_mesh, scale=(0.08, 0.01, 0.08),
                            position=(wx+bx, h+0.01, wz+bz),
                            rotation=(90, 0, 0), color=C_RED, parent=self.container)
 
@@ -202,7 +223,7 @@ class HomeBuilder:
             wx, wz = g2w(gx, gy)
             lv = info.get("level", 1)
             col = C_RED if lv >= 3 else (C_ORANGE if lv >= 2 else C_YELLOW)
-            Entity(model='cylinder', scale=(0.3, 0.05, 0.3),
+            Entity(model=cylinder_mesh, scale=(0.3, 0.05, 0.3),
                    position=(wx, 0.015, wz), rotation=(90, 0, 0),
                    color=col, parent=self.container)
 
@@ -245,15 +266,15 @@ class RobotBuilder:
         # Main drive wheels: dia 20cm, width 4cm
         for side in [-1, 1]:
             wx_pos = side * 0.225
-            Entity(model='cylinder', scale=(0.20, 0.04, 0.20),
+            Entity(model=cylinder_mesh, scale=(0.20, 0.04, 0.20),
                    position=(wx_pos, 0.10, -0.05), rotation=(90, 0, 0),
                    color=C_BLACK, parent=self.robot)
-            Entity(model='cylinder', scale=(0.06, 0.045, 0.06),
+            Entity(model=cylinder_mesh, scale=(0.06, 0.045, 0.06),
                    position=(wx_pos, 0.10, -0.05), rotation=(90, 0, 0),
                    color=C_GRAY, parent=self.robot)
         # Caster wheels: 4 corners
         for fx, fz in [(0.15, 0.22), (0.15, -0.22), (-0.15, 0.22), (-0.15, -0.22)]:
-            Entity(model='cylinder', scale=(0.03, 0.04, 0.03),
+            Entity(model=cylinder_mesh, scale=(0.03, 0.04, 0.03),
                    position=(fx, 0.06, fz), rotation=(90, 0, 0),
                    color=C_GRAY, parent=self.robot)
             Entity(model='sphere', scale=(0.05, 0.05, 0.05),
@@ -262,17 +283,17 @@ class RobotBuilder:
 
     def _build_body(self):
         # Cylindrical body: radius 0.175m, height 0.60m
-        Entity(model='cylinder', scale=(0.35, 0.60, 0.35),
+        Entity(model=cylinder_mesh, scale=(0.35, 0.60, 0.35),
                position=(0, 0.50, 0), rotation=(90, 0, 0),
                color=C_WHITE_BODY, parent=self.robot)
         # Decorative rings
         for y_pos in [0.22, 0.78]:
-            Entity(model='cylinder', scale=(0.36, 0.02, 0.36),
+            Entity(model=cylinder_mesh, scale=(0.36, 0.02, 0.36),
                    position=(0, y_pos, 0), rotation=(90, 0, 0),
                    color=C_BLUE, parent=self.robot)
 
     def _build_sensor_mast(self):
-        Entity(model='cylinder', scale=(0.08, 0.30, 0.08),
+        Entity(model=cylinder_mesh, scale=(0.08, 0.30, 0.08),
                position=(0, 0.95, 0), rotation=(90, 0, 0),
                color=color.rgb(50, 50, 55), parent=self.robot)
         Entity(model='cube', scale=(0.20, 0.02, 0.15),
@@ -280,17 +301,17 @@ class RobotBuilder:
                color=C_GRAY, parent=self.robot)
 
     def _build_lidar(self):
-        Entity(model='cylinder', scale=(0.10, 0.04, 0.10),
+        Entity(model=cylinder_mesh, scale=(0.10, 0.04, 0.10),
                position=(0, 1.14, 0), rotation=(90, 0, 0),
                color=C_BLACK, parent=self.robot)
         # Spinning scan element
-        self.lidar_spin = Entity(model='cylinder', scale=(0.096, 0.012, 0.096),
+        self.lidar_spin = Entity(model=cylinder_mesh, scale=(0.096, 0.012, 0.096),
                                  position=(0, 1.17, 0), rotation=(90, 0, 0),
                                  color=color.rgba(0, 100, 255, 200),
                                  parent=self.robot)
 
     def _build_camera_ptu(self):
-        Entity(model='cylinder', scale=(0.06, 0.03, 0.06),
+        Entity(model=cylinder_mesh, scale=(0.06, 0.03, 0.06),
                position=(0.05, 1.13, 0), rotation=(90, 0, 0),
                color=color.rgb(50, 50, 50), parent=self.robot)
         Entity(model='cube', scale=(0.03, 0.05, 0.03),
@@ -299,7 +320,7 @@ class RobotBuilder:
         Entity(model='cube', scale=(0.09, 0.025, 0.025),
                position=(0.095, 1.20, 0),
                color=C_BLACK, parent=self.robot)
-        Entity(model='cylinder', scale=(0.015, 0.028, 0.015),
+        Entity(model=cylinder_mesh, scale=(0.015, 0.028, 0.015),
                position=(0.14, 1.20, 0), rotation=(0, 0, 90),
                color=color.rgb(20, 20, 30), parent=self.robot)
 
@@ -312,13 +333,13 @@ class RobotBuilder:
                color=color.rgb(20, 30, 50), parent=self.robot)
 
     def _build_led_ring(self):
-        self.led_ring = Entity(model='cylinder', scale=(0.36, 0.015, 0.36),
+        self.led_ring = Entity(model=cylinder_mesh, scale=(0.36, 0.015, 0.36),
                                position=(0, 0.80, 0), rotation=(90, 0, 0),
                                color=color.rgba(0, 255, 0, 200),
                                parent=self.robot)
 
     def _build_emergency_stop(self):
-        self.emergency_btn = Entity(model='cylinder', scale=(0.06, 0.02, 0.06),
+        self.emergency_btn = Entity(model=cylinder_mesh, scale=(0.06, 0.02, 0.06),
                                     position=(0, 0.82, 0), rotation=(90, 0, 0),
                                     color=C_RED, parent=self.robot)
 
@@ -329,7 +350,7 @@ class RobotBuilder:
                    color=color.rgba(40, 40, 40, 150), parent=self.robot)
 
     def _build_speaker(self):
-        Entity(model='cylinder', scale=(0.08, 0.015, 0.08),
+        Entity(model=cylinder_mesh, scale=(0.08, 0.015, 0.08),
                position=(0, 0.55, 0.173), rotation=(0, 0, 90),
                color=color.rgb(60, 60, 60), parent=self.robot)
 
@@ -338,7 +359,7 @@ class RobotBuilder:
             rad = math.radians(angle)
             mx = 0.06 * math.cos(rad)
             mz = 0.06 * math.sin(rad)
-            Entity(model='cylinder', scale=(0.016, 0.015, 0.016),
+            Entity(model=cylinder_mesh, scale=(0.016, 0.015, 0.016),
                    position=(mx, 1.12, mz), rotation=(90, 0, 0),
                    color=color.rgb(200, 200, 210), parent=self.robot)
 
@@ -586,6 +607,11 @@ class ElderCare3DApp:
         window.position = (100, 50)
         window.color = color.rgb(25, 25, 35)
 
+        # Lazy-init cylinder mesh (requires Panda3D engine)
+        global cylinder_mesh
+        if cylinder_mesh is None:
+            cylinder_mesh = _make_cylinder_mesh()
+
         # Simulation engine
         self.sim = Simulation3D()
 
@@ -596,7 +622,7 @@ class ElderCare3DApp:
         # Person avatar
         self.person_entity = Entity(model='sphere', scale=(0.25, 0.25, 0.25),
                                     color=C_RED, name="person")
-        Entity(model='cylinder', scale=(0.15, 0.60, 0.15),
+        Entity(model=cylinder_mesh, scale=(0.15, 0.60, 0.15),
                position=(0, 0.30, 0), rotation=(90, 0, 0),
                color=C_RED, parent=self.person_entity)
 
