@@ -102,7 +102,7 @@ class HomeBuilder:
 
     def _build_floor(self):
         Entity(model='plane', scale=(WORLD_W, 1, WORLD_H),
-               position=(0, 0, 0), color=C_FLOOR, texture='white_cube',
+               position=(0, 0, 0), color=C_FLOOR,
                parent=self.container)
 
     def _build_walls(self):
@@ -611,6 +611,11 @@ class ElderCare3DApp:
         global cylinder_mesh
         if cylinder_mesh is None:
             cylinder_mesh = _make_cylinder_mesh()
+
+        # Scene lighting
+        DirectionalLight(parent=scene, rotation=(45, -30, 0),
+                         color=color.rgba(255, 255, 240, 255))
+        AmbientLight(color=color.rgba(80, 80, 100, 255))
 
         # Simulation engine
         self.sim = Simulation3D()
