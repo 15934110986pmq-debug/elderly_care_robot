@@ -300,7 +300,7 @@ hud_title = Text("ElderCare Robot v3.0", position=(-0.58,0.42), scale=1.4)
 hud_lines = [Text("", position=(-0.58,0.30-i*0.05), scale=0.9, color=color.gray) for i in range(7)]
 alert_title = Text("Alert Log", position=(-0.58,-0.10), scale=1.1, color=color.yellow)
 alert_lines = [Text("", position=(-0.58,-0.17-i*0.04), scale=0.75, color=color.red) for i in range(5)]
-Text("Left-drag:Orbit | Right-drag:Pan | Scroll:Zoom | SPACE:Pause | ESC:Quit",
+Text("1-4:Mode | SPACE:Pause | Mouse:Orbit/Pan/Zoom | ESC:Quit",
      position=(0,-0.48), scale=0.6, origin=(0,0), color=color.rgba(160,160,160,160))
 diag_marker = Text("", position=(0.62,-0.45), scale=0.55, origin=(0,0), color=color.rgba(100,255,100,200))
 
@@ -396,6 +396,10 @@ def input(key):
     if key=='space': paused=not paused; print("[PAUSED]" if paused else "[RESUMED]")
     elif key=='scroll up': _scroll += 1
     elif key=='scroll down': _scroll -= 1
+    elif key=='1': sim.mode=PatrolMode.NORMAL; print("[MODE] Normal Patrol")
+    elif key=='2': sim.mode=PatrolMode.FOLLOWING; print("[MODE] Following")
+    elif key=='3': sim.mode=PatrolMode.EMERGENCY; print("[MODE] Emergency!")
+    elif key=='4': sim.mode=PatrolMode.NIGHT; print("[MODE] Night Mode")
     elif key=='escape':
         print(f"\n[Done] Steps:{sim.step_n} Fall:{sim.stats['fall']} Fire:{sim.stats['fire']}")
         application.quit()
