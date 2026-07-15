@@ -443,8 +443,64 @@ scene3d.build()
 path_lines = Entity()
 trail_lines = Entity()
 
-# EditorCamera: right-drag orbit, middle-drag pan, scroll zoom
-EditorCamera(rotation=(30, -45, 0), zoom_speed=2)
+# ── Multi-view Camera System ─────────────────────────────────────────
+# V / F5-F8  to switch views
+cam_mode = "free"        # free | top | follow_robot | follow_person
+cam_smooth = Vec3(0, 0, 0)  # current smoothed position for lerp
+
+editor_cam = EditorCamera(rotation=(30, -45, 0), zoom_speed=2)
+
+def set_cam_view(mode):
+    global cam_mode
+    cam_mode = mode
+    if mode == "free":
+        editor_cam.enabled = True
+    else:
+        editor_cam.enabled = False
+    print(f"[CAM] {mode}")
+
+def update_camera():
+    """Called every frame — smooth-follow for non-free views."""
+    global cam_smooth
+    target_pos = None
+    target_look = None
+
+    if cam_mode == "free":
+        return  # EditorCamera handles itself
+
+    elif cam_mode == "top":
+        # Bird's-eye: high above center of apartment
+        target_pos = Vec3(0, 14, 0)
+        target_look = Vec3(0, 0, 0)
+
+    elif cam_mode == "follow_robot":
+        rx, rz = sim.robot[0], sim.robot[1]
+        angle = sim.robot_theta
+        # Behind and above robot
+        behind_x = rx - math.sin(angle) * 3.5
+        behind_z = rz - math.cos(angle) * 3.5
+        target_pos = Vec3(behind_x, 3.2, behind_z)
+        target_look = Vec3(rx, 0.8, rz)
+
+    elif cam_mode == "follow_person":
+        px, pz = sim.person[0], sim.person[1]
+        # Slightly offset, looking at person
+        target_pos = Vec3(px + 2.5, 3.0, pz + 2.5)
+        target_look = Vec3(px, 0.6, pz)
+
+    if target_pos is not None:
+        # Smooth lerp
+        cam_smooth = Vec3(
+            cam_smooth.x + (target_pos.x - cam_smooth.x) * 0.08,
+            cam_smooth.y + (target_pos.y - cam_smooth.y) * 0.08,
+            cam_smooth.z + (target_pos.z - cam_smooth.z) * 0.08,
+        )
+        camera.position = cam_smooth
+        if target_look is not None:
+            camera.look_at(target_look)
+
+# Init cam_smooth to a sensible starting position
+cam_smooth = Vec3(3, 6, -4)
 
 # HUD
 hud_bg = Entity(model='quad', scale=(0.32, 0.56), position=(0.65, 0.18),
@@ -453,7 +509,7 @@ hud_title = Text("ElderCare Robot v3.0", position=(-0.60, 0.44), scale=1.4)
 hud_lines = [Text("", position=(-0.60, 0.32-i*0.047), scale=0.85, color=color.gray) for i in range(9)]
 alert_title = Text("Alert Log", position=(-0.60, -0.14), scale=1.05, color=color.yellow)
 alert_lines = [Text("", position=(-0.60, -0.21-i*0.04), scale=0.72, color=color.red) for i in range(5)]
-Text("1-4:Mode | Right-drag:Orbit | Middle-drag:Pan | Scroll:Zoom | SPACE:Pause",
+Text("1-4:Mode | V:View | F5-F8:Cam | Right-drag:Orbit | Scroll:Zoom | SPACE:Pause",
      position=(0,-0.48), scale=0.55, origin=(0,0), color=color.rgba(160,160,160,160))
 diag_marker = Text("", position=(0.62,-0.45), scale=0.52, origin=(0,0), color=color.rgba(100,255,100,200))
 
@@ -473,6 +529,7 @@ def update():
     dt = time.dt; t_acc += dt
     if t_acc >= 1/30: sim.update(t_acc); t_acc = 0.0
     scene3d.sync()
+    update_camera()
 
     # Path/trail line updates (every 10 frames)
     if sim.step_n % 10 == 0:
@@ -533,7 +590,8 @@ def update():
 
     # Diagnostic marker
     fps = int(1/time.dt) if time.dt > 0 else 0
-    diag_marker.text = f"[{'PAUSED' if paused else 'LIVE'}] fps:{fps} step:{sim.step_n}"
+    cam_labels = {"free": "Free", "top": "Top", "follow_robot": "Robot", "follow_person": "Person"}
+    diag_marker.text = f"[{'PAUSED' if paused else 'LIVE'}] fps:{fps} step:{sim.step_n} cam:{cam_labels.get(cam_mode, cam_mode)}"
 
 def input(key):
     global paused
@@ -547,6 +605,16 @@ def input(key):
     elif key == 'escape':
         print(f"\n[Done] Steps:{sim.step_n} Fall:{sim.stats['fall']} Fire:{sim.stats['fire']}")
         application.quit()
+    # Camera views
+    elif key == 'v':
+        # Cycle: free → top → follow_robot → follow_person → free
+        order = ["free", "top", "follow_robot", "follow_person"]
+        nxt = order[(order.index(cam_mode) + 1) % len(order)]
+        set_cam_view(nxt)
+    elif key == 'f5': set_cam_view("free")
+    elif key == 'f6': set_cam_view("top")
+    elif key == 'f7': set_cam_view("follow_robot")
+    elif key == 'f8': set_cam_view("follow_person")
 
 if __name__ == '__main__':
     app.run()
