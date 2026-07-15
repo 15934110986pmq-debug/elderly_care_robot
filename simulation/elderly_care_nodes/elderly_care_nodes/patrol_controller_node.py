@@ -55,14 +55,14 @@ class PatrolControllerNode(Node):
 
     # Region definitions (center coordinates in map frame) - same as original project
     REGIONS = {
-        "客厅":     {"pos": (1.5, -2.0), "weight": 1.0},
-        "餐厅":     {"pos": (-2.0, -2.0), "weight": 0.8},
-        "主卧":     {"pos": (-4.5, -2.0), "weight": 0.9},
-        "次卧":     {"pos": (4.5, -2.0), "weight": 0.7},
-        "厨房":     {"pos": (-4.5, 3.5), "weight": 0.6},
-        "卫生间":   {"pos": (-3.0, 4.5), "weight": 0.7},
-        "阳台":     {"pos": (5.5, -1.5), "weight": 0.5},
-        "走廊":     {"pos": (0, 0), "weight": 0.3},
+        "living_room":  {"pos": (1.5, -2.0), "weight": 1.0},
+        "dining":       {"pos": (-2.0, -2.0), "weight": 0.8},
+        "bedroom_main": {"pos": (-4.5, -2.0), "weight": 0.9},
+        "bedroom_2nd":  {"pos": (4.5, -2.0), "weight": 0.7},
+        "kitchen":      {"pos": (-4.5, 3.5), "weight": 0.6},
+        "bathroom":     {"pos": (-3.0, 4.5), "weight": 0.7},
+        "balcony":      {"pos": (5.5, -1.5), "weight": 0.5},
+        "corridor":     {"pos": (0, 0), "weight": 0.3},
     }
 
     # Observation waypoints (5m spacing for full coverage)

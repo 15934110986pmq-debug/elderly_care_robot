@@ -107,7 +107,7 @@ class FullSimulation2D:
         if self._fall_countdown == 15:
             self._mode = PatrolMode.EMERGENCY
             self._stats["fall"] += 1
-            self._alerts.append((self._step, "跌倒告警! 紧急响应"))
+            self._alerts.append((self._step, "FALL ALERT! Emergency response"))
         if self._fall_countdown > 0: self._fall_countdown -= 1
         elif self._mode == PatrolMode.EMERGENCY: self._mode = PatrolMode.FOLLOWING
 
@@ -115,7 +115,7 @@ class FullSimulation2D:
         if self._step % 350 == 150:
             self._mode = PatrolMode.EMERGENCY
             self._stats["fire"] += 1
-            self._alerts.append((self._step, "火焰告警! 紧急处置"))
+            self._alerts.append((self._step, "FIRE ALERT! Emergency dispatch"))
 
         # 模式决策
         px,py = self.person; rx,ry = self.robot
@@ -157,8 +157,8 @@ class FullSimulation2D:
         if len(self._trail) > 600: self._trail = self._trail[-600:]
 
     def get_stats(self):
-        labels = {PatrolMode.NORMAL:"常规巡航", PatrolMode.FOLLOWING:"重点跟随",
-                  PatrolMode.EMERGENCY:"紧急处置", PatrolMode.NIGHT:"夜间低扰"}
+        labels = {PatrolMode.NORMAL:"Normal Patrol", PatrolMode.FOLLOWING:"Following",
+                  PatrolMode.EMERGENCY:"Emergency!", PatrolMode.NIGHT:"Night Mode"}
         px,py = self.person; rx,ry = self.robot
         dist = math.hypot(px-rx, py-ry)
         return {
@@ -213,8 +213,8 @@ def draw_map(screen, smap, font_small):
         surf.fill((*col, 40))
         screen.blit(surf, (mx*CELL, my*CELL))
         # 标签
-        labels = {"living_room":"客厅","bedroom":"卧室","kitchen":"厨房",
-                  "bathroom":"卫生间","balcony":"阳台","corridor":"走廊"}
+        labels = {"living_room":"Living Room","bedroom":"Bedroom","kitchen":"Kitchen",
+                  "bathroom":"Bathroom","balcony":"Balcony","corridor":"Corridor"}
         txt = font_small.render(labels.get(r,r), True, (100,100,100))
         cx = (mx+Mx)//2*CELL; cy = (my+My)//2*CELL
         screen.blit(txt, (cx-20, cy-8))
@@ -231,7 +231,7 @@ def draw_panel(screen, stats, alerts, font, font_small, mode):
     pygame.draw.rect(screen, (40,40,50), (PANEL_X, 0, WINDOW_W-PANEL_X, WINDOW_H))
 
     # 标题
-    t = font.render("巡检机器人 v3.0", True, WHITE)
+    t = font.render("ElderCare Robot v3.0", True, WHITE)
     screen.blit(t, (PANEL_X+20, 15))
 
     # 模式指示器
@@ -245,12 +245,12 @@ def draw_panel(screen, stats, alerts, font, font_small, mode):
     # 统计信息
     y = 100
     items = [
-        ("运行步数", f"{stats['step']}"),
-        ("人机距离", f"{stats['dist']:.1f} 格"),
-        ("当前路径", f"{stats['path_len']} 步"),
-        ("跌倒告警", f"{stats['fall']} 次"),
-        ("火焰告警", f"{stats['fire']} 次"),
-        ("巡检轮次", f"{stats['cycles']}"),
+        ("Steps", f"{stats['step']}"),
+        ("Distance", f"{stats['dist']:.1f} cells"),
+        ("Path Length", f"{stats['path_len']} steps"),
+        ("Fall Alerts", f"{stats['fall']}"),
+        ("Fire Alerts", f"{stats['fire']}"),
+        ("Patrol Cycles", f"{stats['cycles']}"),
     ]
     for label, value in items:
         t1 = font_small.render(f"{label}:", True, GRAY)
@@ -261,23 +261,23 @@ def draw_panel(screen, stats, alerts, font, font_small, mode):
 
     # 告警日志
     y += 20
-    t = font.render("告警日志", True, YELLOW)
+    t = font.render("Alert Log", True, YELLOW)
     screen.blit(t, (PANEL_X+20, y))
     y += 30
     for step, msg in alerts[-8:]:
-        c = RED if "跌倒" in msg else ORANGE
+        c = RED if "FALL" in msg else ORANGE
         t = font_small.render(f"[{step}] {msg}", True, c)
         screen.blit(t, (PANEL_X+20, y))
         y += 22
 
     # 图例
     y = WINDOW_H - 160
-    t = font.render("图例", True, GRAY)
+    t = font.render("Legend", True, GRAY)
     screen.blit(t, (PANEL_X+20, y))
     y += 25
     legend = [
-        (BLUE, "机器人"), (RED, "老人"), (GREEN, "轨迹"),
-        (ORANGE, "风险点"), (WALL, "墙壁"), (BROWN, "家具")
+        (BLUE, "Robot"), (RED, "Person"), (GREEN, "Trail"),
+        (ORANGE, "Risk Point"), (WALL, "Wall"), (BROWN, "Furniture")
     ]
     for col, txt in legend:
         pygame.draw.rect(screen, col, (PANEL_X+20, y, 15, 15))
@@ -289,7 +289,7 @@ def draw_panel(screen, stats, alerts, font, font_small, mode):
 def main():
     pygame.init()
     screen = pygame.display.set_mode((WINDOW_W, WINDOW_H))
-    pygame.display.set_caption("居家陪护巡检机器人 - 全功能演示")
+    pygame.display.set_caption("ElderCare Guardian Robot - Full Demo")
     clock = pygame.time.Clock()
     font = pygame.font.Font(None, 22)
     font_small = pygame.font.Font(None, 16)
@@ -299,10 +299,10 @@ def main():
     paused = False
 
     print("=" * 50)
-    print("  居家陪护巡检机器人 - 全功能2D演示")
+    print("  ElderCare Guardian Robot - 2D Demo")
     print("=" * 50)
-    print("  空格: 暂停/继续 | ESC: 退出")
-    print("  观察机器人如何跟随老人 + 告警响应")
+    print("  SPACE: Pause/Resume | ESC: Quit")
+    print("  Watch: Robot follows person + alert responses")
 
     while running:
         for event in pygame.event.get():
@@ -358,10 +358,10 @@ def main():
         clock.tick(40)
 
     pygame.quit()
-    print(f"\n[结束] 总步数: {demo._step}")
-    print(f"  跌倒告警: {demo._stats['fall']} 次")
-    print(f"  火焰告警: {demo._stats['fire']} 次")
-    print(f"  巡检轮次: {demo._stats['cycles']}")
+    print(f"\n[Done] Total steps: {demo._step}")
+    print(f"  Fall alerts: {demo._stats['fall']}")
+    print(f"  Fire alerts: {demo._stats['fire']}")
+    print(f"  Patrol cycles: {demo._stats['cycles']}")
 
 
 if __name__ == "__main__":

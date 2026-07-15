@@ -54,10 +54,10 @@ class FallDetectorNode(Node):
     LEVEL_HIGH_RISK = 3
 
     LEVEL_LABELS = {
-        0: "正常",
-        1: "久坐提醒",
-        2: "跌倒前兆",
-        3: "高危跌倒"
+        0: "Normal",
+        1: "Sedentary",
+        2: "Pre-Fall",
+        3: "High Risk"
     }
 
     def __init__(self):

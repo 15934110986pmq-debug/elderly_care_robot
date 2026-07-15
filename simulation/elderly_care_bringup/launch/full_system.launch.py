@@ -27,8 +27,9 @@ from launch.actions import (
 from launch.conditions import IfCondition, UnlessCondition
 from launch.event_handlers import OnProcessStart, OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, Command
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -101,11 +102,11 @@ def generate_launch_description():
     # ============================================================
     # 2. Robot State Publisher (URDF -> TF)
     # ============================================================
-    robot_description = {
-        'robot_description': PathJoinSubstitution([
-            pkg_description, 'urdf', 'eldercare_guardian_g1.xacro'
-        ])
-    }
+    # Process XACRO -> URDF via Command substitution
+    robot_description_content = Command([
+        'xacro', ' ',
+        PathJoinSubstitution([pkg_description, 'urdf', 'eldercare_guardian_g1.xacro'])
+    ])
 
     robot_state_publisher = Node(
         package='robot_state_publisher',
@@ -114,10 +115,9 @@ def generate_launch_description():
         output='screen',
         parameters=[{
             'use_sim_time': use_sim_time,
-            'robot_description': robot_description['robot_description'],
+            'robot_description': ParameterValue(robot_description_content, value_type=str),
             'publish_frequency': 30.0,
         }],
-        arguments=[robot_description['robot_description']],
         condition=IfCondition(use_gazebo),
     )
 
@@ -248,17 +248,6 @@ def generate_launch_description():
     )
 
     # ============================================================
-    # 10. Joint State (for visualizing wheels/pan/tilt in RViz)
-    # ============================================================
-    joint_state_broadcaster = Node(
-        package='controller_manager',
-        executable='spawner',
-        arguments=['joint_state_broadcaster'],
-        output='screen',
-        condition=IfCondition(use_gazebo),
-    )
-
-    # ============================================================
     # Launch Sequence
     # ============================================================
     ld = LaunchDescription()
@@ -278,7 +267,6 @@ def generate_launch_description():
     # Robot model (after Gazebo)
     ld.add_action(robot_state_publisher)
     ld.add_action(joint_state_publisher)
-    ld.add_action(joint_state_broadcaster)
 
     # Spawn robot (delayed, after Gazebo is ready)
     ld.add_action(TimerAction(period=3.0, actions=[spawn_robot]))

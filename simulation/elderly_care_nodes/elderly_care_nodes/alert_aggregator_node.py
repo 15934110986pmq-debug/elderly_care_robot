@@ -94,17 +94,17 @@ class AlertAggregatorNode(Node):
         self.fall_level = msg.data
 
         if self.fall_level > prev_level:
-            level_labels = {1: "久坐提醒", 2: "跌倒前兆", 3: "高危跌倒"}
+            level_labels = {1: "Sedentary", 2: "Pre-Fall", 3: "High Risk"}
             label = level_labels.get(self.fall_level, f"Level {self.fall_level}")
 
             # Level 2 (pre-fall) and 3 (high-risk) trigger emergency
             if self.fall_level >= 2:
-                self.trigger_emergency("fall", f"检测到跌倒风险: {label} (倾角异常)")
-                self.tts_alert(f"请注意，检测到{label}。")
+                self.trigger_emergency("fall", f"Fall risk detected: {label} (tilt anomaly)")
+                self.tts_alert(f"Attention: {label} detected.")
 
             elif self.fall_level == 1:
                 self.get_logger().info(f"Sedentary alert: {label}")
-                self.tts_alert("您已经坐了很久了，建议起来活动一下。")
+                self.tts_alert("You have been sitting for a while. Please stand up and move around.")
 
         elif self.fall_level < prev_level:
             self.get_logger().info(f"Fall level reduced: {prev_level} -> {self.fall_level}")
@@ -117,8 +117,8 @@ class AlertAggregatorNode(Node):
         self.fire_confirmed = msg.data
 
         if self.fire_confirmed and not prev_state:
-            self.trigger_emergency("fire", "检测到火焰！请立即确认情况。")
-            self.tts_alert("警告，检测到火焰，请立即查看！")
+            self.trigger_emergency("fire", "Fire detected! Please verify immediately.")
+            self.tts_alert("Warning: Fire detected! Please check immediately!")
 
         elif not self.fire_confirmed and prev_state:
             self.clear_emergency("fire_cleared")
@@ -188,27 +188,27 @@ class AlertAggregatorNode(Node):
         url = f"https://sctapi.ftqq.com/{self.send_key}.send"
 
         severity = {
-            "fall": "⚠️ 高",
-            "fire": "🔥 紧急"
-        }.get(alert_type, "⚠️ 警告")
+            "fall": "⚠️ HIGH",
+            "fire": "🔥 CRITICAL"
+        }.get(alert_type, "⚠️ WARNING")
 
         now_str = time.strftime("%Y-%m-%d %H:%M:%S")
 
         # Markdown formatted message
-        content = f"""## 居家陪护告警通知
+        content = f"""## ElderCare Alert Notification
 
-**告警时间:** {now_str}
-**告警类型:** {alert_type}
-**严重程度:** {severity}
-**检测信息:** {message}
+**Time:** {now_str}
+**Type:** {alert_type}
+**Severity:** {severity}
+**Details:** {message}
 
 ---
 
-> 居家陪护巡检机器人自动告警系统
-> 请尽快确认老人状况"""
+> ElderCare Guardian Robot - Automated Alert System
+> Please check on the elderly person immediately"""
 
         data = {
-            "title": f"[{severity}] 居家陪护告警 - {alert_type}",
+            "title": f"[{severity}] ElderCare Alert - {alert_type}",
             "desp": content
         }
 
