@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """ElderCare Guardian Robot - 3D Demo (Ursina/Panda3D)"""
-import sys, os, math, time
+import sys, os, math, time, random
+from enum import Enum
 import numpy as np
 from collections import deque
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ursina import *
-from navigation_map import SemanticGridMap, CELL_OCCUPIED, CELL_FREE
+from navigation_map import SemanticGridMap, CELL_OCCUPIED, CELL_FREE, REGION_TYPES
 from path_planner import ImprovedAStar
 from patrol_controller import PatrolMode
 
@@ -23,7 +24,17 @@ def g2w(gx, gy):
     return ((gx - MAP_W/2) * CELL, (gy - MAP_H/2) * CELL)
 
 # =============================================================================
-# Simulation (same logic as sim_3d.py)
+# Person State Machine
+# =============================================================================
+class PersonState(Enum):
+    WALKING = "walking"     # moving to destination
+    IDLE = "idle"           # standing around
+    SITTING = "sitting"     # on sofa/chair
+    LYING = "lying"         # on bed
+    FALLEN = "fallen"       # fallen on ground (emergency)
+
+# =============================================================================
+# Simulation
 # =============================================================================
 class Sim:
     def __init__(self):
@@ -33,17 +44,21 @@ class Sim:
         self.step_n = 0
         self.robot = list(g2w(30, 70))  # living room center (free cell)
         self.robot_theta = 0.0
-        self.person = list(g2w(50, 30))
         self.trail = deque(maxlen=600)
         self.trail.append(tuple(self.robot))
         self.path = []
-        self.targets = []
-        self.tgt_idx = 0
         self.alerts = deque(maxlen=20)
         self.stats = {"fall": 0, "fire": 0, "cycles": 0}
-        self.fall_cd = 0
+
+        # Person state machine
+        self.person = list(g2w(71, 9))      # start in bedroom (bed2 area)
+        self.person_state = PersonState.LYING
+        self.person_activity = "Sleeping"
+        self.person_state_timer = 0
         self._last_fall = 0
         self._build_map()
+        self._build_schedule()
+        self.schedule_idx = 0
 
     def _build_map(self):
         sm = self.smap
@@ -73,76 +88,182 @@ class Sim:
         sm.mark_room_boundary((61,61),(99,89),"kitchen")
         sm.mark_room_boundary((61,90),(99,119),"balcony")
         sm.mark_risk_point(40,60,"threshold"); sm.mark_risk_point(10,50,"slippery")
-        centers = {}
-        for r,(gy,gx) in sm.region_centers.items():
-            if gy>0 and gx>0: centers[r] = g2w(gx,gy)
-        order = ["living_room","kitchen","living_room","bathroom","bedroom","living_room"]
-        self.targets = [centers[r] for r in order if r in centers]
+
+    def _build_schedule(self):
+        """Build elderly person's daily routine schedule.
+        Each entry: (dest_world_xy, activity_label, duration_steps, target_state)
+        """
+        rc = {}
+        for r, (gy, gx) in self.smap.region_centers.items():
+            if gy > 0 and gx > 0:
+                rc[r] = g2w(gx, gy)
+
+        S = PersonState
+        self.schedule = [
+            # Morning: wake up, bathroom, breakfast
+            (rc.get("bedroom", g2w(71, 9)),     "Sleeping",             400, S.LYING),
+            (rc.get("bathroom", g2w(40, 25)),   "Washing up",           120, S.IDLE),
+            (rc.get("kitchen", g2w(75, 75)),    "Making breakfast",     200, S.IDLE),
+            # Midday: living room activities
+            (rc.get("living_room", g2w(30, 70)),"Watching TV",          200, S.IDLE),
+            (g2w(9, 30),                         "Resting on sofa",      250, S.SITTING),
+            (rc.get("kitchen", g2w(75, 75)),    "Cooking lunch",        200, S.IDLE),
+            (rc.get("living_room", g2w(30, 70)),"Afternoon tea",        150, S.IDLE),
+            (rc.get("balcony", g2w(105, 75)),   "Enjoying balcony",     180, S.IDLE),
+            # Late afternoon
+            (g2w(9, 30),                         "Napping on sofa",      200, S.SITTING),
+            (rc.get("bathroom", g2w(40, 25)),   "Washing hands",        100, S.IDLE),
+            (rc.get("kitchen", g2w(75, 75)),    "Preparing dinner",     200, S.IDLE),
+            (rc.get("living_room", g2w(30, 70)),"Reading",              180, S.IDLE),
+            # Evening
+            (rc.get("bathroom", g2w(40, 25)),   "Evening shower",       150, S.IDLE),
+            (rc.get("bedroom", g2w(71, 9)),     "Going to bed",         600, S.LYING),
+        ]
+        self.schedule_idx = 0
+        # Set initial destination for first walk
+        self._person_dest = self.schedule[0][0]
+
+    def _near_room(self, room_name):
+        """Check if person's grid position is in a given room."""
+        pp_gx = int(self.person[0]/CELL+MAP_W/2)
+        pp_gy = int(self.person[1]/CELL+MAP_H/2)
+        if not self.smap.is_valid(pp_gy, pp_gx):
+            return False
+        keys = list(REGION_TYPES.keys())
+        tid = keys.index(room_name) if room_name in keys else -1
+        return tid >= 0 and self.smap.semantic[pp_gy, pp_gx] == tid
 
     def update(self, dt):
         self.step_n += 1
-        # Person movement
-        if self.targets:
-            tx,tz = self.targets[self.tgt_idx]
-            dx,dz = tx-self.person[0], tz-self.person[1]
-            d = math.hypot(dx,dz)
-            if d > 0.1:
-                spd = 0.5*dt
-                self.person[0] += spd*dx/d; self.person[1] += spd*dz/d
+        self.person_state_timer += 1
+
+        # =====================================================================
+        # Person state machine
+        # =====================================================================
+        if self.person_state == PersonState.FALLEN:
+            # Fallen: stay down, robot should come help
+            self.person_activity = "FALLEN - needs help!"
+            if self.person_state_timer > 250:
+                # Recover after a while
+                self.person_state = PersonState.IDLE
+                self.person_state_timer = 0
+                self.person_activity = "Recovered"
+                self.stats["cycles"] += 1
+                if self.mode == PatrolMode.EMERGENCY:
+                    self.mode = PatrolMode.FOLLOWING
+        else:
+            # Get current schedule item
+            dest, activity, duration, target_state = self.schedule[self.schedule_idx]
+            self.person_activity = activity
+
+            if self.person_state == PersonState.WALKING:
+                # Move toward destination
+                dx = dest[0] - self.person[0]
+                dz = dest[1] - self.person[1]
+                d = math.hypot(dx, dz)
+                if d > 0.1:
+                    spd = 0.35 * dt  # elderly person walks slowly
+                    self.person[0] += spd * dx / d
+                    self.person[1] += spd * dz / d
+                else:
+                    # Arrived — start the activity
+                    self.person_state = target_state
+                    self.person_state_timer = 0
+                    self.person_activity = activity
             else:
-                self.tgt_idx = (self.tgt_idx+1)%len(self.targets)
-                if self.tgt_idx==0: self.stats["cycles"]+=1
-        # Falls
-        if self.tgt_idx==0 and self.step_n>60:
-            if self.step_n-self._last_fall>400: self.fall_cd=30; self._last_fall=self.step_n
-        if self.fall_cd==15:
-            self.mode=PatrolMode.EMERGENCY; self.stats["fall"]+=1
-            self.alerts.append((self.step_n,"FALL ALERT! Emergency response"))
-        if self.fall_cd>0: self.fall_cd-=1
-        elif self.mode==PatrolMode.EMERGENCY: self.mode=PatrolMode.FOLLOWING
-        # Fire
-        if self.step_n%350==150:
-            self.mode=PatrolMode.EMERGENCY; self.stats["fire"]+=1
-            self.alerts.append((self.step_n,"FIRE ALERT! Emergency dispatch"))
-        # Mode
-        dx,dz = self.person[0]-self.robot[0], self.person[1]-self.robot[1]
-        dist = math.hypot(dx,dz)
-        if self.mode!=PatrolMode.EMERGENCY:
-            self.mode = PatrolMode.FOLLOWING if dist<3.0 else PatrolMode.NORMAL
-        # Path planning
-        rp_gx = int(self.robot[0]/CELL+MAP_W/2); rp_gy = int(self.robot[1]/CELL+MAP_H/2)
-        pp_gx = int(self.person[0]/CELL+MAP_W/2); pp_gy = int(self.person[1]/CELL+MAP_H/2)
-        if self.step_n%30==0:
-            self.planner.person_grid_pos = (pp_gy,pp_gx)
-            if self.mode==PatrolMode.EMERGENCY: self.planner.set_emergency((pp_gy,pp_gx))
-            else: self.planner.clear_emergency()
-            self.path = self.planner.find_path((rp_gy,rp_gx),(pp_gy,pp_gx),self.smap.grid,True) or []
-        # Move robot
-        speed = 2.0 if self.mode==PatrolMode.EMERGENCY else (1.0 if dist>2.0 else 0.5)
-        speed*=dt
-        if self.path and len(self.path)>1:
-            best_i,best_d=0,float('inf')
-            for i,(gy,gx) in enumerate(self.path):
-                wx,wz=g2w(gx,gy); d2=(wx-self.robot[0])**2+(wz-self.robot[1])**2
-                if d2<best_d: best_i,best_d=i,d2
-            ni=min(len(self.path)-1,best_i+3)
-            gy2,gx2=self.path[ni]; twx,twz=g2w(gx2,gy2)
-            dx2,dz2=twx-self.robot[0],twz-self.robot[1]; d2=math.hypot(dx2,dz2)
-            if d2>0.01:
-                self.robot_theta=math.atan2(dx2,dz2)
-                spd=min(speed,d2)
-                self.robot[0]+=spd*math.sin(self.robot_theta)
-                self.robot[1]+=spd*math.cos(self.robot_theta)
+                # Doing activity (IDLE / SITTING / LYING)
+                if self.person_state_timer >= duration:
+                    # Activity done, advance schedule
+                    self.schedule_idx = (self.schedule_idx + 1) % len(self.schedule)
+                    if self.schedule_idx == 0:
+                        self.stats["cycles"] += 1
+                    self.person_state = PersonState.WALKING
+                    self.person_state_timer = 0
+                    self._person_dest = self.schedule[self.schedule_idx][0]
+
+        # =====================================================================
+        # Random falls (more likely in bathroom / while walking)
+        # =====================================================================
+        if self.person_state in (PersonState.WALKING, PersonState.IDLE):
+            if self.step_n - self._last_fall > 500:
+                in_bathroom = self._near_room("bathroom")
+                chance = 0.004 if in_bathroom else 0.001
+                if random.random() < chance:
+                    self.person_state = PersonState.FALLEN
+                    self.person_state_timer = 0
+                    self.person_activity = "FALLEN!"
+                    self.mode = PatrolMode.EMERGENCY
+                    self.stats["fall"] += 1
+                    loc = "bathroom" if in_bathroom else "home"
+                    self.alerts.append((self.step_n, f"FALL ALERT! Elderly person fell in {loc}!"))
+                    self._last_fall = self.step_n
+
+        # =====================================================================
+        # Fire events (periodic emergency test)
+        # =====================================================================
+        if self.step_n % 350 == 150:
+            self.mode = PatrolMode.EMERGENCY
+            self.stats["fire"] += 1
+            self.alerts.append((self.step_n, "FIRE ALERT! Emergency dispatch"))
+
+        # =====================================================================
+        # Robot mode switching
+        # =====================================================================
+        dx = self.person[0] - self.robot[0]
+        dz = self.person[1] - self.robot[1]
+        dist = math.hypot(dx, dz)
+        if self.mode != PatrolMode.EMERGENCY:
+            self.mode = PatrolMode.FOLLOWING if dist < 3.0 else PatrolMode.NORMAL
+
+        # =====================================================================
+        # Path planning (every 30 steps)
+        # =====================================================================
+        rp_gx = int(self.robot[0]/CELL+MAP_W/2)
+        rp_gy = int(self.robot[1]/CELL+MAP_H/2)
+        pp_gx = int(self.person[0]/CELL+MAP_W/2)
+        pp_gy = int(self.person[1]/CELL+MAP_H/2)
+        if self.step_n % 30 == 0:
+            self.planner.person_grid_pos = (pp_gy, pp_gx)
+            if self.mode == PatrolMode.EMERGENCY:
+                self.planner.set_emergency((pp_gy, pp_gx))
+            else:
+                self.planner.clear_emergency()
+            self.path = self.planner.find_path(
+                (rp_gy, rp_gx), (pp_gy, pp_gx), self.smap.grid, True) or []
+
+        # =====================================================================
+        # Robot movement along path
+        # =====================================================================
+        speed = 2.0 if self.mode == PatrolMode.EMERGENCY else (1.0 if dist > 2.0 else 0.5)
+        speed *= dt
+        if self.path and len(self.path) > 1:
+            best_i, best_d = 0, float('inf')
+            for i, (gy, gx) in enumerate(self.path):
+                wx, wz = g2w(gx, gy)
+                d2 = (wx-self.robot[0])**2 + (wz-self.robot[1])**2
+                if d2 < best_d:
+                    best_i, best_d = i, d2
+            ni = min(len(self.path)-1, best_i+3)
+            gy2, gx2 = self.path[ni]
+            twx, twz = g2w(gx2, gy2)
+            dx2, dz2 = twx-self.robot[0], twz-self.robot[1]
+            d2 = math.hypot(dx2, dz2)
+            if d2 > 0.01:
+                self.robot_theta = math.atan2(dx2, dz2)
+                spd = min(speed, d2)
+                self.robot[0] += spd * math.sin(self.robot_theta)
+                self.robot[1] += spd * math.cos(self.robot_theta)
         self.trail.append(tuple(self.robot))
 
     def get_stats(self):
-        labels = {PatrolMode.NORMAL:"Normal Patrol",PatrolMode.FOLLOWING:"Following",
-                  PatrolMode.EMERGENCY:"Emergency!",PatrolMode.NIGHT:"Night Mode"}
-        dx,dz = self.person[0]-self.robot[0], self.person[1]-self.robot[1]
-        return {"step":self.step_n,"mode":labels.get(self.mode,str(self.mode)),
-                "dist":math.hypot(dx,dz),"fall":self.stats["fall"],
-                "fire":self.stats["fire"],"cycles":self.stats["cycles"],
-                "path_len":len(self.path)}
+        labels = {PatrolMode.NORMAL: "Normal Patrol", PatrolMode.FOLLOWING: "Following",
+                  PatrolMode.EMERGENCY: "Emergency!", PatrolMode.NIGHT: "Night Mode"}
+        dx, dz = self.person[0]-self.robot[0], self.person[1]-self.robot[1]
+        return {"step": self.step_n, "mode": labels.get(self.mode, str(self.mode)),
+                "dist": math.hypot(dx, dz), "fall": self.stats["fall"],
+                "fire": self.stats["fire"], "cycles": self.stats["cycles"],
+                "path_len": len(self.path),
+                "person_state": self.person_activity}
 
 
 # =============================================================================
@@ -166,9 +287,7 @@ class Scene3D:
                color=color.hex('#c8b896'), texture='white_cube')
 
     def _walls(self):
-        """Build simple outer walls only"""
         h, t = 2.8, 0.12
-        # Four outer walls
         Entity(model='cube', scale=(12, h, t), position=(0, h/2, -5), color=color.hex('#e8e2d8'))
         Entity(model='cube', scale=(12, h, t), position=(0, h/2, 5), color=color.hex('#e8e2d8'))
         Entity(model='cube', scale=(t, h, 10), position=(-6, h/2, 0), color=color.hex('#e8e2d8'))
@@ -176,9 +295,9 @@ class Scene3D:
 
     def _furniture(self):
         for name, info in self.sim.smap.furniture.items():
-            fy,fx = info["pos"]; sh,sw = info["size"]
-            wx,wz = g2w(fx+sw/2, fy+sh/2)
-            w,d = sw*CELL, sh*CELL
+            fy, fx = info["pos"]; sh, sw = info["size"]
+            wx, wz = g2w(fx+sw/2, fy+sh/2)
+            w, d = sw*CELL, sh*CELL
             if "sofa" in name:
                 Entity(model='cube', scale=(w, 0.85, d), position=(wx, 0.425, wz), color=color.hex('#8c6446'))
             elif "bed" in name:
@@ -186,7 +305,7 @@ class Scene3D:
                 Entity(model='cube', scale=(w, 0.06, d), position=(wx, 0.53, wz), color=color.hex('#e6e6f0'))
             elif "desk" in name:
                 Entity(model='cube', scale=(w, 0.04, d), position=(wx, 0.75, wz), color=color.hex('#b49678'))
-                for lx,lz in [(-w/2+0.1,-d/2+0.1),(w/2-0.1,-d/2+0.1),(-w/2+0.1,d/2-0.1),(w/2-0.1,d/2-0.1)]:
+                for lx, lz in [(-w/2+0.1,-d/2+0.1),(w/2-0.1,-d/2+0.1),(-w/2+0.1,d/2-0.1),(w/2-0.1,d/2-0.1)]:
                     Entity(model='cube', scale=(0.06, 0.75, 0.06), position=(wx+lx, 0.375, wz+lz), color=color.hex('#5a3c1e'))
             elif "stove" in name:
                 Entity(model='cube', scale=(w, 0.9, d), position=(wx, 0.45, wz), color=color.hex('#323232'))
@@ -194,63 +313,57 @@ class Scene3D:
                 Entity(model='cube', scale=(w, 1.8, d), position=(wx, 0.9, wz), color=color.hex('#dcdce1'))
 
     def _rooms(self):
-        """Colored floor overlays for room zones"""
-        rc = {"living_room": (255,230,180,30),"bedroom": (180,210,250,25),
-              "kitchen": (255,200,160,25),"bathroom": (180,235,225,25),
-              "corridor": (200,200,200,20),"balcony": (200,230,210,25)}
-        from navigation_map import REGION_TYPES
+        rc = {"living_room": (255,230,180,30), "bedroom": (180,210,250,25),
+              "kitchen": (255,200,160,25), "bathroom": (180,235,225,25),
+              "corridor": (200,200,200,20), "balcony": (200,230,210,25)}
         for rtype, center in self.sim.smap.region_centers.items():
-            if center==(0,0) or rtype not in rc: continue
+            if center == (0,0) or rtype not in rc:
+                continue
             tid = list(REGION_TYPES.keys()).index(rtype) if rtype in REGION_TYPES else -1
-            if tid<0: continue
-            mask = self.sim.smap.semantic==tid
-            if not np.any(mask): continue
-            rows,cols = np.where(mask)
-            my,My,mx,Mx = rows.min(),rows.max(),cols.min(),cols.max()
-            cwx,cwz = g2w((mx+Mx)/2,(my+My)/2)
-            rw,rd = (Mx-mx+1)*CELL,(My-my+1)*CELL
-            r,g,b,a = rc[rtype]
+            if tid < 0:
+                continue
+            mask = self.sim.smap.semantic == tid
+            if not np.any(mask):
+                continue
+            rows, cols = np.where(mask)
+            my, My, mx, Mx = rows.min(), rows.max(), cols.min(), cols.max()
+            cwx, cwz = g2w((mx+Mx)/2, (my+My)/2)
+            rw, rd = (Mx-mx+1)*CELL, (My-my+1)*CELL
+            r, g, b, a = rc[rtype]
             Entity(model='cube', scale=(rw, 0.003, rd), position=(cwx, 0.003, cwz),
-                   color=Color(r/255,g/255,b/255,a/255))
+                   color=Color(r/255, g/255, b/255, a/255))
 
     def _robot(self):
         """Simple robot from cubes (scaled up for visibility)"""
         self.robot_root = Entity(position=(*self.sim.robot, 0.15))
-        s = 2.0  # scale factor for visibility in 12m world
-        # Chassis
+        s = 2.0
         Entity(model='cube', scale=(0.45*s, 0.10*s, 0.50*s), position=(0,0.05*s,0),
                color=color.hex('#3c3c3c'), parent=self.robot_root)
-        # Body
         Entity(model='cube', scale=(0.30*s, 0.55*s, 0.30*s), position=(0,0.35*s,0),
                color=color.hex('#f0f0f5'), parent=self.robot_root)
-        # Head/top sensor
         Entity(model='cube', scale=(0.12*s, 0.20*s, 0.10*s), position=(0,0.72*s,0),
                color=color.hex('#323237'), parent=self.robot_root)
-        # LiDAR
         Entity(model='cube', scale=(0.10*s, 0.03*s, 0.10*s), position=(0,0.83*s,0),
                color=color.hex('#1a1a1a'), parent=self.robot_root)
-        # Display
         Entity(model='cube', scale=(0.14*s, 0.10*s, 0.02*s), position=(0,0.42*s,0.17*s),
                color=color.hex('#b4b4b9'), parent=self.robot_root)
-        # LED ring (thin bar on top)
         self.led = Entity(model='cube', scale=(0.32*s, 0.015*s, 0.05*s), position=(0,0.62*s,0),
                           color=color.hex('#00ff00'), parent=self.robot_root)
         self.led2 = Entity(model='cube', scale=(0.05*s, 0.015*s, 0.32*s), position=(0,0.62*s,0),
                            color=color.hex('#00ff00'), parent=self.robot_root)
-        # Wheels
         for sx in [-0.22*s, 0.22*s]:
             Entity(model='cube', scale=(0.04*s, 0.20*s, 0.04*s), position=(sx,0.10*s,-0.05*s),
                    color=color.hex('#1e1e1e'), parent=self.robot_root)
-        # Emergency stop
         self.emerg = Entity(model='cube', scale=(0.05*s, 0.02*s, 0.05*s), position=(0,0.64*s,0),
                             color=color.hex('#dc3232'), parent=self.robot_root)
 
     def _person(self):
+        """Elderly person built from cubes — body + head, pose varies by state"""
         self.person_root = Entity(position=(*self.sim.person, 0))
-        Entity(model='cube', scale=(0.20, 0.55, 0.20), position=(0,0.28,0),
-               color=color.hex('#dc3232'), parent=self.person_root)
-        Entity(model='cube', scale=(0.22, 0.22, 0.22), position=(0,0.72,0),
-               color=color.hex('#ffb4a0'), parent=self.person_root)
+        self.person_body = Entity(model='cube', scale=(0.20, 0.55, 0.20), position=(0,0.28,0),
+                                  color=color.hex('#dc3232'), parent=self.person_root)
+        self.person_head = Entity(model='cube', scale=(0.22, 0.22, 0.22), position=(0,0.72,0),
+                                  color=color.hex('#ffb4a0'), parent=self.person_root)
 
     def _lights(self):
         DirectionalLight(parent=scene, rotation=(45,-30,0), color=Color(1,1,0.94,1))
@@ -259,17 +372,58 @@ class Scene3D:
     def sync(self):
         """Sync 3D entities to simulation state"""
         self.robot_root.position = (self.sim.robot[0], 0.30, self.sim.robot[1])
-        self.robot_root.rotation_y = math.degrees(self.sim.robot_theta)-90
-        self.person_root.position = (self.sim.person[0], 0, self.sim.person[1])
-        # LED color by mode
+        self.robot_root.rotation_y = math.degrees(self.sim.robot_theta) - 90
+
+        # ---- Person pose by state ----
+        px, pz = self.sim.person[0], self.sim.person[1]
+        state = self.sim.person_state
+
+        if state == PersonState.FALLEN:
+            # Flat on floor, red alert color
+            self.person_root.position = (px, 0.05, pz)
+            self.person_root.rotation_x = 0
+            self.person_body.scale = (0.55, 0.10, 0.20)   # flat body
+            self.person_body.position = (0, 0.05, 0)
+            self.person_body.color = Color(1, 0.2, 0.2, 1)  # bright red
+            self.person_head.position = (0, 0.05, 0.15)
+            self.person_head.color = Color(1, 0.5, 0.4, 1)
+        elif state == PersonState.LYING:
+            # Lying flat on bed (horizontal)
+            self.person_root.position = (px, 0.53, pz)
+            self.person_root.rotation_x = 0
+            self.person_body.scale = (0.55, 0.10, 0.20)
+            self.person_body.position = (0, 0.05, 0)
+            self.person_body.color = color.hex('#dc3232')
+            self.person_head.position = (0, 0.05, 0.15)
+            self.person_head.color = color.hex('#ffb4a0')
+        elif state == PersonState.SITTING:
+            # Sitting — shorter, wider body
+            self.person_root.position = (px, 0.30, pz)  # sofa height
+            self.person_root.rotation_x = 0
+            self.person_body.scale = (0.30, 0.35, 0.20)
+            self.person_body.position = (0, 0.18, 0)
+            self.person_body.color = color.hex('#dc3232')
+            self.person_head.position = (0, 0.45, 0)
+            self.person_head.color = color.hex('#ffb4a0')
+        else:
+            # Standing (WALKING / IDLE)
+            self.person_root.position = (px, 0, pz)
+            self.person_root.rotation_x = 0
+            self.person_body.scale = (0.20, 0.55, 0.20)
+            self.person_body.position = (0, 0.28, 0)
+            self.person_body.color = color.hex('#dc3232')
+            self.person_head.position = (0, 0.72, 0)
+            self.person_head.color = color.hex('#ffb4a0')
+
+        # ---- LED color by mode ----
         mc = {PatrolMode.NORMAL: color.hex('#00ff00'), PatrolMode.FOLLOWING: color.hex('#ff8c00'),
               PatrolMode.EMERGENCY: color.hex('#ff0000'), PatrolMode.NIGHT: color.hex('#9632c8')}
         c = mc.get(self.sim.mode, color.hex('#00ff00'))
-        if self.sim.mode==PatrolMode.EMERGENCY:
-            a=0.5+0.5*math.sin(time.time()*12)
-            c=Color(1,a*0.2,a*0.2,1)
+        if self.sim.mode == PatrolMode.EMERGENCY:
+            a = 0.5 + 0.5*math.sin(time.time()*12)
+            c = Color(1, a*0.2, a*0.2, 1)
         self.led.color = c; self.led2.color = c
-        self.emerg.color = color.hex('#ff0000') if self.sim.mode==PatrolMode.EMERGENCY else color.hex('#dc3232')
+        self.emerg.color = color.hex('#ff0000') if self.sim.mode == PatrolMode.EMERGENCY else color.hex('#dc3232')
 
 
 # =============================================================================
@@ -289,19 +443,19 @@ scene3d.build()
 path_lines = Entity()
 trail_lines = Entity()
 
-# EditorCamera: right-drag orbit, middle-drag pan, scroll zoom, F to focus
+# EditorCamera: right-drag orbit, middle-drag pan, scroll zoom
 EditorCamera(rotation=(30, -45, 0), zoom_speed=2)
 
 # HUD
-hud_bg = Entity(model='quad', scale=(0.30, 0.50), position=(0.66, 0.22),
+hud_bg = Entity(model='quad', scale=(0.32, 0.56), position=(0.65, 0.18),
                 parent=camera.ui, color=Color(0.06,0.06,0.12,0.85))
-hud_title = Text("ElderCare Robot v3.0", position=(-0.58,0.42), scale=1.4)
-hud_lines = [Text("", position=(-0.58,0.30-i*0.05), scale=0.9, color=color.gray) for i in range(7)]
-alert_title = Text("Alert Log", position=(-0.58,-0.10), scale=1.1, color=color.yellow)
-alert_lines = [Text("", position=(-0.58,-0.17-i*0.04), scale=0.75, color=color.red) for i in range(5)]
+hud_title = Text("ElderCare Robot v3.0", position=(-0.60, 0.44), scale=1.4)
+hud_lines = [Text("", position=(-0.60, 0.32-i*0.047), scale=0.85, color=color.gray) for i in range(9)]
+alert_title = Text("Alert Log", position=(-0.60, -0.14), scale=1.05, color=color.yellow)
+alert_lines = [Text("", position=(-0.60, -0.21-i*0.04), scale=0.72, color=color.red) for i in range(5)]
 Text("1-4:Mode | Right-drag:Orbit | Middle-drag:Pan | Scroll:Zoom | SPACE:Pause",
-     position=(0,-0.48), scale=0.6, origin=(0,0), color=color.rgba(160,160,160,160))
-diag_marker = Text("", position=(0.62,-0.45), scale=0.55, origin=(0,0), color=color.rgba(100,255,100,200))
+     position=(0,-0.48), scale=0.55, origin=(0,0), color=color.rgba(160,160,160,160))
+diag_marker = Text("", position=(0.62,-0.45), scale=0.52, origin=(0,0), color=color.rgba(100,255,100,200))
 
 paused = False; t_acc = 0.0
 
@@ -309,71 +463,88 @@ print("="*50)
 print("  ElderCare Guardian Robot - 3D Demo")
 print("="*50)
 print("  SPACE:Pause | ESC:Quit | Mouse:Orbit/Pan/Zoom")
+print("  1:Normal  2:Follow  3:Emergency  4:Night")
+print("  Person daily routine: Sleep→Bathroom→Kitchen→TV→Sofa→...")
 print()
 
 def update():
     global t_acc, paused
     if paused: return
     dt = time.dt; t_acc += dt
-    if t_acc >= 1/30: sim.update(t_acc); t_acc=0.0
+    if t_acc >= 1/30: sim.update(t_acc); t_acc = 0.0
     scene3d.sync()
 
-    # Path/trail updates (every 10 frames for performance)
+    # Path/trail line updates (every 10 frames)
     if sim.step_n % 10 == 0:
         for e in path_lines.children: destroy(e)
         path_lines.children.clear()
-        if sim.path and len(sim.path)>1:
+        if sim.path and len(sim.path) > 1:
             for i in range(len(sim.path)-1):
-                gy1,gx1=sim.path[i]; gy2,gx2=sim.path[i+1]
-                wx1,wz1=g2w(gx1,gy1); wx2,wz2=g2w(gx2,gy2)
-                dx,dz=wx2-wx1,wz2-wz1; seg=max(math.hypot(dx,dz),0.02)
+                gy1,gx1 = sim.path[i]; gy2,gx2 = sim.path[i+1]
+                wx1,wz1 = g2w(gx1,gy1); wx2,wz2 = g2w(gx2,gy2)
+                dx,dz = wx2-wx1, wz2-wz1
+                seg = max(math.hypot(dx,dz), 0.02)
                 Entity(model='cube', scale=(0.03,0.006,seg),
-                       position=((wx1+wx2)/2,0.01,(wz1+wz2)/2),
+                       position=((wx1+wx2)/2, 0.01, (wz1+wz2)/2),
                        rotation_y=math.degrees(math.atan2(dx,dz)),
                        color=Color(0.4,1,0.4,0.5), parent=path_lines)
 
         for e in trail_lines.children: destroy(e)
         trail_lines.children.clear()
-        trail=list(sim.trail)
-        if len(trail)>1:
-            step=max(1,len(trail)//200)
-            for i in range(0,len(trail)-1,step):
-                x1,z1=trail[i]; x2,z2=trail[min(i+step,len(trail)-1)]
-                dx,dz=x2-x1,z2-z1; seg=max(math.hypot(dx,dz),0.02)
+        trail = list(sim.trail)
+        if len(trail) > 1:
+            step = max(1, len(trail)//200)
+            for i in range(0, len(trail)-1, step):
+                x1,z1 = trail[i]; x2,z2 = trail[min(i+step, len(trail)-1)]
+                dx,dz = x2-x1, z2-z1
+                seg = max(math.hypot(dx,dz), 0.02)
                 Entity(model='cube', scale=(0.04,0.003,seg),
-                       position=((x1+x2)/2,0.002,(z1+z2)/2),
+                       position=((x1+x2)/2, 0.002, (z1+z2)/2),
                        rotation_y=math.degrees(math.atan2(dx,dz)),
                        color=Color(0.2,1,0.2,0.35), parent=trail_lines)
 
     # HUD
-    stats=sim.get_stats()
-    items=[("Steps",f"{stats['step']}"),("Mode",stats['mode']),
-           ("Distance",f"{stats['dist']:.1f}m"),("Path",f"{stats['path_len']}"),
-           ("Fall",f"{stats['fall']}"),("Fire",f"{stats['fire']}"),
-           ("Cycles",f"{stats['cycles']}")]
-    mc={"Normal Patrol":color.green,"Following":color.orange,
-        "Emergency!":color.red,"Night Mode":color.magenta}
-    for i,(label,value) in enumerate(items):
-        hud_lines[i].text=f"{label}: {value}"
-        hud_lines[i].color=mc.get(value,color.white) if label=="Mode" else color.white
+    stats = sim.get_stats()
+    items = [("Steps", f"{stats['step']}"), ("Mode", stats['mode']),
+             ("Distance", f"{stats['dist']:.1f}m"), ("Path", f"{stats['path_len']}"),
+             ("Fall", f"{stats['fall']}"), ("Fire", f"{stats['fire']}"),
+             ("Cycles", f"{stats['cycles']}"),
+             ("Person", stats.get('person_state', ''))]
+    mode_colors = {"Normal Patrol": color.green, "Following": color.orange,
+                   "Emergency!": color.red, "Night Mode": color.magenta}
+    for i, (label, value) in enumerate(items):
+        hud_lines[i].text = f"{label}: {value}"
+        if label == "Mode":
+            hud_lines[i].color = mode_colors.get(value, color.white)
+        elif label == "Person":
+            hud_lines[i].color = color.hex('#ffcc80')  # warm orange for activity
+        else:
+            hud_lines[i].color = color.white
+
+    # Alert log
     for i in range(5):
-        al=list(sim.alerts)
-        if i<len(al):
-            s,msg=al[-(i+1)]; alert_lines[i].text=f"[{s}] {msg}"
-            alert_lines[i].color=color.red if "FALL" in msg else color.orange
-        else: alert_lines[i].text=""
+        al = list(sim.alerts)
+        if i < len(al):
+            s, msg = al[-(i+1)]
+            alert_lines[i].text = f"[{s}] {msg}"
+            alert_lines[i].color = color.red if "FALL" in msg else color.orange
+        else:
+            alert_lines[i].text = ""
+
     # Diagnostic marker
-    fps = int(1/time.dt) if time.dt>0 else 0
+    fps = int(1/time.dt) if time.dt > 0 else 0
     diag_marker.text = f"[{'PAUSED' if paused else 'LIVE'}] fps:{fps} step:{sim.step_n}"
 
 def input(key):
     global paused
-    if key=='space': paused=not paused; print("[PAUSED]" if paused else "[RESUMED]")
-    elif key=='1': sim.mode=PatrolMode.NORMAL; print("[MODE] Normal Patrol")
-    elif key=='2': sim.mode=PatrolMode.FOLLOWING; print("[MODE] Following")
-    elif key=='3': sim.mode=PatrolMode.EMERGENCY; print("[MODE] Emergency!")
-    elif key=='4': sim.mode=PatrolMode.NIGHT; print("[MODE] Night Mode")
-    elif key=='escape':
+    if key == 'space':
+        paused = not paused
+        print("[PAUSED]" if paused else "[RESUMED]")
+    elif key == '1': sim.mode = PatrolMode.NORMAL; print("[MODE] Normal Patrol")
+    elif key == '2': sim.mode = PatrolMode.FOLLOWING; print("[MODE] Following")
+    elif key == '3': sim.mode = PatrolMode.EMERGENCY; print("[MODE] Emergency!")
+    elif key == '4': sim.mode = PatrolMode.NIGHT; print("[MODE] Night Mode")
+    elif key == 'escape':
         print(f"\n[Done] Steps:{sim.step_n} Fall:{sim.stats['fall']} Fire:{sim.stats['fire']}")
         application.quit()
 
