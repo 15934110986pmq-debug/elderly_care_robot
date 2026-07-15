@@ -31,7 +31,7 @@ class Sim:
         self.planner = ImprovedAStar(self.smap)
         self.mode = PatrolMode.NORMAL
         self.step_n = 0
-        self.robot = list(g2w(10, 10))
+        self.robot = list(g2w(60, 50))  # center of apartment
         self.robot_theta = 0.0
         self.person = list(g2w(50, 30))
         self.trail = deque(maxlen=600)
@@ -214,34 +214,35 @@ class Scene3D:
                    color=Color(r/255,g/255,b/255,a/255))
 
     def _robot(self):
-        """Simple robot from cubes"""
+        """Simple robot from cubes (scaled up for visibility)"""
         self.robot_root = Entity(position=(*self.sim.robot, 0.15))
+        s = 2.0  # scale factor for visibility in 12m world
         # Chassis
-        Entity(model='cube', scale=(0.45, 0.10, 0.50), position=(0,0.05,0),
+        Entity(model='cube', scale=(0.45*s, 0.10*s, 0.50*s), position=(0,0.05*s,0),
                color=color.hex('#3c3c3c'), parent=self.robot_root)
         # Body
-        Entity(model='cube', scale=(0.30, 0.55, 0.30), position=(0,0.35,0),
+        Entity(model='cube', scale=(0.30*s, 0.55*s, 0.30*s), position=(0,0.35*s,0),
                color=color.hex('#f0f0f5'), parent=self.robot_root)
         # Head/top sensor
-        Entity(model='cube', scale=(0.12, 0.20, 0.10), position=(0,0.72,0),
+        Entity(model='cube', scale=(0.12*s, 0.20*s, 0.10*s), position=(0,0.72*s,0),
                color=color.hex('#323237'), parent=self.robot_root)
         # LiDAR
-        Entity(model='cube', scale=(0.10, 0.03, 0.10), position=(0,0.83,0),
+        Entity(model='cube', scale=(0.10*s, 0.03*s, 0.10*s), position=(0,0.83*s,0),
                color=color.hex('#1a1a1a'), parent=self.robot_root)
         # Display
-        Entity(model='cube', scale=(0.14, 0.10, 0.02), position=(0,0.42,0.17),
+        Entity(model='cube', scale=(0.14*s, 0.10*s, 0.02*s), position=(0,0.42*s,0.17*s),
                color=color.hex('#b4b4b9'), parent=self.robot_root)
         # LED ring (thin bar on top)
-        self.led = Entity(model='cube', scale=(0.32, 0.015, 0.05), position=(0,0.62,0),
+        self.led = Entity(model='cube', scale=(0.32*s, 0.015*s, 0.05*s), position=(0,0.62*s,0),
                           color=color.hex('#00ff00'), parent=self.robot_root)
-        self.led2 = Entity(model='cube', scale=(0.05, 0.015, 0.32), position=(0,0.62,0),
+        self.led2 = Entity(model='cube', scale=(0.05*s, 0.015*s, 0.32*s), position=(0,0.62*s,0),
                            color=color.hex('#00ff00'), parent=self.robot_root)
         # Wheels
-        for sx in [-0.22, 0.22]:
-            Entity(model='cube', scale=(0.04, 0.20, 0.04), position=(sx,0.10,-0.05),
+        for sx in [-0.22*s, 0.22*s]:
+            Entity(model='cube', scale=(0.04*s, 0.20*s, 0.04*s), position=(sx,0.10*s,-0.05*s),
                    color=color.hex('#1e1e1e'), parent=self.robot_root)
         # Emergency stop
-        self.emerg = Entity(model='cube', scale=(0.05, 0.02, 0.05), position=(0,0.64,0),
+        self.emerg = Entity(model='cube', scale=(0.05*s, 0.02*s, 0.05*s), position=(0,0.64*s,0),
                             color=color.hex('#dc3232'), parent=self.robot_root)
 
     def _person(self):
@@ -257,7 +258,7 @@ class Scene3D:
 
     def sync(self):
         """Sync 3D entities to simulation state"""
-        self.robot_root.position = (self.sim.robot[0], 0.15, self.sim.robot[1])
+        self.robot_root.position = (self.sim.robot[0], 0.30, self.sim.robot[1])
         self.robot_root.rotation_y = math.degrees(self.sim.robot_theta)-90
         self.person_root.position = (self.sim.person[0], 0, self.sim.person[1])
         # LED color by mode
@@ -288,10 +289,8 @@ scene3d.build()
 path_lines = Entity()
 trail_lines = Entity()
 
-# Camera
-cam_target = Vec3(0, 0.5, 0)
-cam_dist = 12; cam_az = 45; cam_el = 50
-_drag = False; _rdrag = False; _lmouse = None
+# EditorCamera: right-drag orbit, middle-drag pan, scroll zoom, F to focus
+EditorCamera(rotation=(30, -45, 0), zoom_speed=2)
 
 # HUD
 hud_bg = Entity(model='quad', scale=(0.30, 0.50), position=(0.66, 0.22),
@@ -300,11 +299,11 @@ hud_title = Text("ElderCare Robot v3.0", position=(-0.58,0.42), scale=1.4)
 hud_lines = [Text("", position=(-0.58,0.30-i*0.05), scale=0.9, color=color.gray) for i in range(7)]
 alert_title = Text("Alert Log", position=(-0.58,-0.10), scale=1.1, color=color.yellow)
 alert_lines = [Text("", position=(-0.58,-0.17-i*0.04), scale=0.75, color=color.red) for i in range(5)]
-Text("1-4:Mode | SPACE:Pause | Mouse:Orbit/Pan/Zoom | ESC:Quit",
+Text("1-4:Mode | Right-drag:Orbit | Middle-drag:Pan | Scroll:Zoom | SPACE:Pause",
      position=(0,-0.48), scale=0.6, origin=(0,0), color=color.rgba(160,160,160,160))
 diag_marker = Text("", position=(0.62,-0.45), scale=0.55, origin=(0,0), color=color.rgba(100,255,100,200))
 
-paused = False; t_acc = 0.0; _scroll = 0.0  # Ursina 7.0: track scroll via input()
+paused = False; t_acc = 0.0
 
 print("="*50)
 print("  ElderCare Guardian Robot - 3D Demo")
@@ -313,35 +312,11 @@ print("  SPACE:Pause | ESC:Quit | Mouse:Orbit/Pan/Zoom")
 print()
 
 def update():
-    global t_acc, cam_target, cam_dist, cam_az, cam_el, _drag, _rdrag, _lmouse, _scroll, paused
+    global t_acc, paused
     if paused: return
     dt = time.dt; t_acc += dt
     if t_acc > 1/30: sim.update(t_acc); t_acc=0.0
     scene3d.sync()
-
-    # Camera orbit
-    if mouse.left and not mouse.right:
-        if not _drag: _lmouse=(mouse.x,mouse.y); _drag=True
-        else:
-            dx,dy = mouse.x-_lmouse[0], mouse.y-_lmouse[1]
-            cam_az-=dx*180; cam_el-=dy*90; cam_el=max(5,min(85,cam_el))
-            _lmouse=(mouse.x,mouse.y)
-    else: _drag=False
-    if mouse.right:
-        if not _rdrag: _lmouse=(mouse.x,mouse.y); _rdrag=True
-        else:
-            dx,dy = mouse.x-_lmouse[0], mouse.y-_lmouse[1]
-            rvec = Vec3(math.cos(math.radians(cam_az)),0,-math.sin(math.radians(cam_az)))
-            cam_target -= rvec*dx*cam_dist*2 + Vec3(0,1,0)*dy*cam_dist*2
-            _lmouse=(mouse.x,mouse.y)
-    else: _rdrag=False
-    cam_dist -= _scroll*0.5; cam_dist=max(3,min(25,cam_dist))
-    _scroll = 0  # consumed
-    az,el = math.radians(cam_az),math.radians(cam_el)
-    camera.position = (cam_target.x+cam_dist*math.cos(el)*math.sin(az),
-                       cam_target.y+cam_dist*math.sin(el),
-                       cam_target.z+cam_dist*math.cos(el)*math.cos(az))
-    camera.look_at(cam_target)
 
     # Path/trail updates (every 10 frames for performance)
     if sim.step_n % 10 == 0:
@@ -392,10 +367,8 @@ def update():
     diag_marker.text = f"[{'PAUSED' if paused else 'LIVE'}] cam:{cam_dist:.0f}m fps:{fps} step:{sim.step_n}"
 
 def input(key):
-    global paused, _scroll
+    global paused
     if key=='space': paused=not paused; print("[PAUSED]" if paused else "[RESUMED]")
-    elif key=='scroll up': _scroll += 1
-    elif key=='scroll down': _scroll -= 1
     elif key=='1': sim.mode=PatrolMode.NORMAL; print("[MODE] Normal Patrol")
     elif key=='2': sim.mode=PatrolMode.FOLLOWING; print("[MODE] Following")
     elif key=='3': sim.mode=PatrolMode.EMERGENCY; print("[MODE] Emergency!")
