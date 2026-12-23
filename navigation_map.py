@@ -498,6 +498,11 @@ class SemanticGridMap:
         # 解压栅格数据
         self.grid = self._decompress_grid(data["grid"], self.height, self.width)
 
+        # 同步 semantic / risk 数组尺寸
+        import numpy as np
+        self.semantic = np.full((self.height, self.width), -1, dtype=np.int8)
+        self.risk = np.zeros((self.height, self.width), dtype=np.int8)
+
         # 语义区域
         self.region_centers = {
             k: tuple(v) for k, v in data.get("semantic_regions", {}).items()

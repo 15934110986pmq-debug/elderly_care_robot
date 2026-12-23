@@ -1,0 +1,24 @@
+{
+  "tested_commit": "a0e3397",
+  "analyzed_at": "2026-07-18T11:06:11.260893+00:00",
+  "errors_found": 0,
+  "fixes_applied": [
+    {
+      "error": "ImportError: No module named PIL",
+      "file": "sim_3d_standalone.py",
+      "line": 425,
+      "fix_summary": "Added try/except fallback for PIL import in _floor()",
+      "timestamp": "2026-07-17T02:42:22.778227+00:00"
+    },
+    {
+      "error": "AttributeError: Sim object has no attribute _turn_lean",
+      "file": "sim_3d_standalone.py",
+      "line": 340,
+      "fix_summary": "Added self._turn_lean = 0.0 in Sim.__init__",
+      "timestamp": "2026-07-17T02:42:22.778227+00:00"
+    }
+  ],
+  "all_clear": true,
+  "verified_run": "2026-07-18T11:06:11Z",
+  "verified_result": "Zero errors, zero tracebacks. Clean startup + shutdown after 20s timeout."
+}

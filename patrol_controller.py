@@ -84,7 +84,11 @@ class NavigationThread(QThread):
     """巡检日志 (level, message)"""
 
     # 默认地图路径
-    DEFAULT_MAP_PATH = "C:/Users/zzh/OneDrive/桌面/elderly_care_robot/robot_map.json"
+    # 语义地图路径：相对项目目录，避免硬编码原作者机器路径导致权限错误
+    DEFAULT_MAP_PATH = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "robot_map.json"
+    )
 
     def __init__(self, semantic_map=None, env_memory=None, parent=None):
         """

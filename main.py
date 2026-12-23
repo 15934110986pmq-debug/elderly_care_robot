@@ -9,7 +9,7 @@
 #      - 修改下方 WECHAT_SEND_KEY 为你的 SendKey
 #   3. 配置豆包 LLM（可选）:
 #      - 访问 https://console.volcengine.com/ark/ 获取 API Key
-#      - 修改下方 DOUBAO_API_KEY
+#      - 设置环境变量 DOUBAO_API_KEY，或写入本地 config_local.py（不纳入版本库）
 #      - 未配置时使用本地回退回复
 #   4. 运行: python main.py
 #
@@ -58,7 +58,13 @@ ALERT_COOLDOWN_SECONDS = 120 # 告警冷却时间（秒）
 # 获取方式：访问 https://console.volcengine.com/ark/ 创建 API Key
 # 留空或填写 "YOUR_DOUBAO_API_KEY_HERE" 表示不使用云端 LLM
 # 未配置时，闲聊使用本地简单关键词回复
-DOUBAO_API_KEY = "ark-558ec62f-6c98-471f-8bb9-554cc4fb8208-0394a"
+#
+# 密钥来源优先级：环境变量 DOUBAO_API_KEY > 本地 config_local.py（已 gitignore）
+# 不要把真实密钥写在这个文件里，它会随仓库公开
+try:
+    from config_local import DOUBAO_API_KEY  # type: ignore
+except ImportError:
+    DOUBAO_API_KEY = os.getenv("DOUBAO_API_KEY", "")
 
 # 豆包 API 端点（使用火山引擎 ARK）
 DOUBAO_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
@@ -183,10 +189,10 @@ def main():
         print(f"[配置] 微信告警已启用（冷却时间: {ALERT_COOLDOWN_SECONDS} 秒）\n")
 
     # 3. 检查豆包 LLM 配置
-    if DOUBAO_API_KEY == "YOUR_DOUBAO_API_KEY_HERE":
+    if not DOUBAO_API_KEY or DOUBAO_API_KEY == "YOUR_DOUBAO_API_KEY_HERE":
         print("[提示] 豆包 LLM 未配置")
         print("  闲聊功能将使用本地简单回复")
-        print("  如需 AI 智能对话，请在 main.py 中配置 DOUBAO_API_KEY\n")
+        print("  如需 AI 智能对话，请设置环境变量 DOUBAO_API_KEY 或配置 config_local.py\n")
     else:
         print(f"[配置] 豆包 LLM 已启用 (模型: {DOUBAO_MODEL})\n")
 
